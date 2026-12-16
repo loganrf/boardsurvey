@@ -1,0 +1,5 @@
+# KiCad installs these into the plugin environment with
+# "pip install --only-binary :all:", so every entry must ship binary wheels.
+# Do not add wxPython: it comes from the KiCad Python interpreter
+# (the environment uses --system-site-packages). See docs/SPEC.md, section 4.
+kicad-python>=0.7.0,<1.0
