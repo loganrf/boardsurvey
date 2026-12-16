@@ -1,0 +1,11 @@
+# Build output of tools/build_pcm.py
+/dist/
+/build/
+/.schemas/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/

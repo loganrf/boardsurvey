@@ -1,0 +1,30 @@
+{
+    "$schema": "https://go.kicad.org/api/schemas/v1",
+    "identifier": "com.github.loganrf.boardsurvey",
+    "name": "boardsurvey",
+    "description": "Copper utilization heatmap to assess and plan HDI layouts.",
+    "runtime": {
+        "type": "python",
+        "min_version": "3.9"
+    },
+    "actions": [
+        {
+            "identifier": "survey-copper-density",
+            "name": "Survey copper density",
+            "description": "Calculate a heatmap of copper utilization for the selected copper layers.",
+            "show-button": true,
+            "scopes": [
+                "pcb"
+            ],
+            "entrypoint": "main.py",
+            "icons-light": [
+                "icons/boardsurvey-light-24.png",
+                "icons/boardsurvey-light-48.png"
+            ],
+            "icons-dark": [
+                "icons/boardsurvey-dark-24.png",
+                "icons/boardsurvey-dark-48.png"
+            ]
+        }
+    ]
+}
