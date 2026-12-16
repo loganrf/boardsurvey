@@ -3,7 +3,7 @@
 | Item | Value |
 | --- | --- |
 | Document status | Draft |
-| Document version | 0.1 |
+| Document version | 0.2 |
 | Date | 2026-12-16 |
 | Source | `README.md` (commit `2146888`) |
 | Writing standard | ASD-STE100 (Simplified Technical English) |
@@ -102,11 +102,11 @@ On Linux, KiCad uses the system Python interpreter. The user must install the wx
 | IN-2 | Must | Copper layers | List of check boxes | All enabled copper layers | At least one layer | The list shows the layer names that the board uses (user names, if set). |
 | IN-3 | Must | Grid size | Number (mm) | 1.5 mm | 0.1 mm to 50 mm, step 0.05 mm | The cells are square. |
 | IN-4 | Must | Color scale | List | Red–green | Refer to Section 7 | |
-| IN-5 | Must | Scale mode | Normalized or Absolute | Absolute | — | Refer to Section 7. Refer also to OQ-1. |
+| IN-5 | Must | Scale mode | Normalized or Absolute | Absolute | — | Refer to Section 7. Refer also to DEC-1. |
 | IN-6 | Should | Include zone fills | Check box | On | — | When off, the plugin ignores copper zones. Use this to see routing density without planes. |
 | IN-7 | Should | Grid origin | Board corner or KiCad grid origin | Board corner | — | Board corner is the top-left corner of the bounding box of the board region. |
 | IN-8 | Should | Hide partial cells | Check box | Off | — | When on, partial cells have no color. |
-| IN-9 | Should | Overlay layer | List | `Eco2.User` | Enabled non-copper user layers | Refer to OUT-6. Refer also to OQ-6. |
+| IN-9 | Should | Overlay layer | List | `Eco2.User` | Enabled non-copper user layers | Refer to OUT-6. Refer also to DEC-6. |
 
 | ID | Priority | Requirement |
 | --- | --- | --- |
@@ -123,7 +123,7 @@ On Linux, KiCad uses the system Python interpreter. The user must install the wx
 | CAL-1 | Must | The plugin must make the board region from all closed shapes on the `Edge.Cuts` layer. This includes shapes in footprints. |
 | CAL-2 | Must | The outermost closed contour is the board outline. Each closed contour inside it is a cutout. |
 | CAL-3 | Must | If the plugin cannot make a closed outline, it must use the bounding box of all copper items. It must show a warning (ERR-5). |
-| CAL-4 | Should | Non-plated holes (NPTH) must not be part of the board region. Refer to OQ-3. |
+| CAL-4 | Should | Non-plated holes (NPTH) must not be part of the board region. Refer to DEC-3. |
 
 ### 6.2 Analysis grid
 
@@ -390,16 +390,18 @@ The package archives are assets of the GitHub releases.
 | AT-12 | Run AT-1 and AT-8 in KiCad 11. | Same results. |
 | AT-13 | Do the PRF-1 test. | Analysis time is less than 10 s. |
 
-## 15. Open questions
+## 15. Design decisions
 
-| ID | Question | Current decision |
+The project owner accepted these decisions on 2026-12-16. To change a decision, change this table and the requirements that refer to it.
+
+| ID | Question | Decision |
 | --- | --- | --- |
-| OQ-1 | Which scale mode is the default? The README does not say. | Absolute, because the colors then have the same meaning on all boards. |
-| OQ-2 | Must planes count as utilization? Planes make large areas show 100 %. | Yes, as in the README example. IN-6 lets the user exclude zones. |
-| OQ-3 | Must NPTH holes and plated holes reduce the available area? | Plated holes are part of the pad or via copper. NPTH holes are not part of the board region. |
-| OQ-4 | Must the copper area include the clearance around each item? This shows routing channels better. | No. A later version can add a "clearance" option. |
-| OQ-5 | Must the plugin support KiCad 9? | No. KiCad 9 does not have all the necessary API calls (for example, reference images). |
-| OQ-6 | Which layer is the default overlay layer? | `Eco2.User`, because all boards have it and few designers use it. |
+| DEC-1 | Which scale mode is the default? The README does not say. | Absolute, because the colors then have the same meaning on all boards. |
+| DEC-2 | Must planes count as utilization? Planes make large areas show 100 %. | Yes, as in the README example. IN-6 lets the user exclude zones. |
+| DEC-3 | Must NPTH holes and plated holes reduce the available area? | Plated holes are part of the pad or via copper. NPTH holes are not part of the board region. |
+| DEC-4 | Must the copper area include the clearance around each item? This shows routing channels better. | No. A later version can add a "clearance" option. |
+| DEC-5 | Must the plugin support KiCad 9? | No. KiCad 9 does not have all the necessary API calls (for example, reference images). |
+| DEC-6 | Which layer is the default overlay layer? | `Eco2.User`, because all boards have it and few designers use it. |
 
 ## 16. References
 
