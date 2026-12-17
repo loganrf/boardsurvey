@@ -3,7 +3,7 @@ A KiCad plugin to help assess and plan HDI layouts.
 
 boardsurvey generates a heatmap of signal density/copper utilization across the PCB to indicate high traffic zones and help with splitting signals across multi-layer designs.
 
-> **Status:** development. Version 0.1.0 installs the toolbar button and connects to KiCad. The analysis is not implemented yet. The full specification is in [docs/SPEC.md](docs/SPEC.md).
+> **Status:** testing. Version 0.2.0 has the full analysis. The automatic tests use a simulated KiCad board. The tests in a real KiCad are not complete yet. The full specification is in [docs/SPEC.md](docs/SPEC.md).
 
 ## Inputs
 - PCB (inferred from open files)
@@ -14,7 +14,35 @@ boardsurvey generates a heatmap of signal density/copper utilization across the 
 
 ## Outputs
 
-Example to be generated. The planned outputs are a preview window, a PNG image, a CSV file with one row for each grid square, and an optional overlay on the board. Refer to [docs/SPEC.md, section 8](docs/SPEC.md#8-outputs).
+![Heatmap of a synthetic four-layer board](docs/images/example.png)
+
+*Synthetic board, 80 mm × 50 mm, four copper layers, 1 mm grid, normalized scale, zone fills excluded. The red area is a BGA with via fanout.*
+
+- **Result window:** the heatmap, the board outline, and the legend. Select the combined view or one layer. Put the pointer on a cell to see its values. The window also shows the minimum, maximum, mean, and overall utilization, and the five cells with the highest utilization.
+- **PNG file:** the heatmap with a title, the settings, and the legend (as above).
+- **CSV file:** one row for each grid square, with the combined utilization and the utilization of each layer. A JSON file with the settings and the statistics is written next to it.
+- **Board overlay:** a semi-transparent image of the heatmap on a user layer (default `Eco2.User`). KiCad does not plot it. Use **Remove overlay** or **Undo** to remove it.
+
+Refer to [docs/SPEC.md, section 8](docs/SPEC.md#8-outputs).
+
+## Usage
+
+1. Open the board in the PCB Editor.
+2. Click the boardsurvey button on the top toolbar.
+3. Select the copper layers and the settings, then click **Analyze**.
+4. If a copper zone is not filled, boardsurvey asks you to refill the zones, to continue, or to stop.
+5. Use the buttons in the result window to export the PNG and CSV files, or to put the overlay on the board.
+
+boardsurvey keeps the last settings for each board. If boardsurvey stops with an error, the message shows the path of the log file (`boardsurvey.log`).
+
+## Limits
+
+- Text on copper layers is not part of the calculation. The result window shows a warning if the board has copper text.
+- Rectangles with round corners are calculated with sharp corners.
+- Teardrops count as routing, not as zones.
+- A grid of more than 1 000 000 cells is not permitted. A dense board with a 0.2 mm grid can take approximately 30 s. The progress window has a **Cancel** button.
+
+Refer to [docs/SPEC.md, section 12.2](docs/SPEC.md#122-known-limits).
 
 ## Methodology
 This tool sections the PCB into an analysis grid and calculates the utilized copper area across all selected layers. For instance, on a two layer board with a 100% coverage plane on one layer/nothing on the other, the tool would report 50% copper coverage for each grid square.
@@ -69,7 +97,8 @@ package/                   Contents of the package archive
 │   └── boardsurvey/       Python package
 └── resources/icon.png     Icon in the Plugin and Content Manager
 tools/build_pcm.py         Builds the archive and the PCM repository files
-tests/                     Unit tests (pytest)
+tests/                     Unit tests (pytest) and a simulated KiCad board
+docs/images/               Images for the README
 docs/SPEC.md               Specification
 .github/workflows/         CI, and the release that publishes the "pcm" branch
 ```
@@ -79,7 +108,7 @@ docs/SPEC.md               Specification
 Run the tests:
 
 ```bash
-python -m pip install pytest jsonschema
+python -m pip install -r package/plugins/requirements.txt pytest jsonschema
 ```
 
 ```bash
@@ -89,6 +118,8 @@ python tools/build_pcm.py fetch-schemas
 ```bash
 KICAD_SCHEMA_DIR=.schemas python -m pytest
 ```
+
+The tests in `tests/test_ui.py` need wxPython and a display. On Linux without a display, use `xvfb-run`. Without wxPython, pytest skips these tests.
 
 Build the package archive in `dist/`:
 
@@ -114,11 +145,11 @@ Each CI run also attaches the package archive as the `boardsurvey-pcm-package` a
 4. Push a tag with the same version:
 
    ```bash
-   git tag v0.1.0
+   git tag v0.2.0
    ```
 
    ```bash
-   git push origin v0.1.0
+   git push origin v0.2.0
    ```
 
 The release workflow then does these steps:
