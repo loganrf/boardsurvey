@@ -59,7 +59,8 @@ def test_at4_track_through_cell_center():
 def test_at5_half_cell_is_not_partial():
     board = BoardSnapshot("at5", [Layer(F, "F.Cu")], edge_lines=rectangle_outline(0, 0, 3.75, 3))
     result = analyze(board, Settings())
-    assert result.available[0, 2] == pytest.approx(1.125)
+    assert result.board_area[0, 2] == pytest.approx(1.125)
+    assert result.mean_available[0, 2] == pytest.approx(1.125)
     assert not result.partial.any()
 
 

@@ -14,9 +14,10 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 from . import __version__
 from .analysis import Result
-from .colormap import SCALE_LABELS, color, colors, positions, value_range
+from .colormap import SCALE_LABELS, color, colors, positions, scale_options, value_range
 
 OUTLINE_COLOR = (40, 40, 40, 255)
+OBSTACLE_COLOR = (120, 120, 120, 255)
 BACKGROUND = (255, 255, 255, 255)
 TEXT_COLOR = (20, 20, 20, 255)
 OVERLAY_ALPHA = 0.6  # OVL-2
@@ -48,8 +49,8 @@ def heatmap_rgba(result: Result, index: Optional[int] = None, pixels_per_cell: i
     transparent.
     """
     values = result.view(index)
-    mask = result.shown
-    t = positions(values, mask, result.settings.mode)
+    mask = result.mask(index)
+    t = positions(values, mask, **scale_options(result.settings))
     rgb = colors(t, result.settings.scale)
     a = np.where(mask, int(round(alpha * 255)), 0).astype(np.uint8)
     rgba = np.dstack([rgb, a])
@@ -88,9 +89,11 @@ def _font(size: int) -> ImageFont.ImageFont:
         return ImageFont.load_default()
 
 
-def _rings(result: Result) -> List[Sequence[Tuple[float, float]]]:
+def _rings(result: Result, geometry=None) -> List[Sequence[Tuple[float, float]]]:
+    """Return the rings of the board region, or of another geometry."""
     rings = []
-    for part in shapely.get_parts(result.region):
+    geometry = result.region if geometry is None else geometry
+    for part in shapely.get_parts(geometry):
         if part.geom_type != "Polygon":
             continue
         rings.append(list(part.exterior.coords))
@@ -99,17 +102,51 @@ def _rings(result: Result) -> List[Sequence[Tuple[float, float]]]:
 
 
 def legend_labels(result: Result, index: Optional[int] = None) -> Tuple[str, str, str]:
-    """Return the labels (low, middle, high) of the legend (COL-1, COL-2)."""
-    low, high = value_range(result.view(index), result.shown, result.settings.mode)
-    return percent(low), percent((low + high) / 2.0), percent(high)
+    """Return the labels (low, middle, high) of the legend (COL-1, COL-2).
+
+    If cells are outside the range (COL-5), the end label starts with ">=" or "<=".
+    """
+    values, mask = result.view(index), result.mask(index)
+    low, high = value_range(values, mask, **scale_options(result.settings))
+    low_label, high_label = percent(low), percent(high)
+    if mask.any() and high > low:
+        if values[mask].max() > high + 1e-12:
+            high_label = ">= " + high_label
+        if values[mask].min() < low - 1e-12:
+            low_label = "<= " + low_label
+    return low_label, percent((low + high) / 2.0), high_label
+
+
+def scale_text(settings) -> str:
+    if settings.mode == "manual":
+        return f"Manual scale {settings.range_min_pct:g} % to {settings.range_max_pct:g} %"
+    if settings.mode == "normalized" and settings.clip_pct > 0:
+        return f"Normalized scale ({settings.clip_pct:g} % outliers ignored at each end)"
+    return f"{settings.mode.capitalize()} scale"
 
 
 def settings_text(result: Result) -> str:
     s = result.settings
     layers = ", ".join(layer.name for layer in result.layers)
     zones = "zones included" if s.include_zones else "zones excluded"
-    return (f"Grid {s.grid_mm:g} mm  |  Layers: {layers}  |  {s.mode.capitalize()} scale, "
+    return (f"Grid {s.grid_mm:g} mm  |  Layers: {layers}  |  {scale_text(s)}, "
             f"{SCALE_LABELS[s.scale].split(' (')[0]}  |  {zones}")
+
+
+THT_TEXT = {"copper": "counted as copper", "obstacle": "obstacles", "ignore": "ignored"}
+
+
+def filters_text(result: Result, limit: int = 8) -> str:
+    """Return a line about the obstacles and filters (section 6.5)."""
+    refs = result.excluded
+    if refs:
+        shown = ", ".join(refs[:limit])
+        if len(refs) > limit:
+            shown += f" and {len(refs) - limit} more"
+        footprints = f"Obstacle footprints: {shown}"
+    else:
+        footprints = "Obstacle footprints: none"
+    return f"{footprints}  |  Through-hole pads: {THT_TEXT[result.settings.tht_pads]}"
 
 
 def statistics_text(result: Result, index: Optional[int] = None) -> str:
@@ -135,25 +172,29 @@ def report_image(result: Result, index: Optional[int] = None, max_size: int = 16
     """Return the PNG report image: title, heatmap, board outline, and legend (OUT-5)."""
     when = when or datetime.now()
     grid = result.grid
-    margin, legend_width, title_height, footer_height = 40, 110, 96, 40
+    margin, legend_width, title_height, footer_height = 40, 110, 116, 40
     width_mm, height_mm = grid.cols * grid.size, grid.rows * grid.size
     scale = max(1.0, min((max_size - 2 * margin - legend_width) / width_mm,
                          (max_size - 2 * margin - title_height - footer_height) / height_mm))
     pixels_per_cell = max(1, int(round(grid.size * scale)))
     scale = pixels_per_cell / grid.size  # Integer pixels for each cell
     map_w, map_h = grid.cols * pixels_per_cell, grid.rows * pixels_per_cell
-    width = map_w + 2 * margin + legend_width
     height = map_h + 2 * margin + title_height + footer_height
+    title_font, text_font = _font(22), _font(14)
+    title = f"boardsurvey: {result.snapshot_name} ({view_name(result, index)})"
+    lines = [settings_text(result), filters_text(result),
+             f"{when:%Y-%m-%d %H:%M}  |  boardsurvey {__version__}"]
+    footer = statistics_text(result, index)
+    measure = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+    text_width = max([measure.textlength(title, font=title_font)]
+                     + [measure.textlength(t, font=text_font) for t in lines + [footer]])
+    width = max(map_w + 2 * margin + legend_width, int(text_width) + 2 * margin)
 
     image = Image.new("RGBA", (width, height), BACKGROUND)
     draw = ImageDraw.Draw(image)
-    title_font, text_font = _font(22), _font(14)
-
-    draw.text((margin, 16), f"boardsurvey: {result.snapshot_name} ({view_name(result, index)})",
-              fill=TEXT_COLOR, font=title_font)
-    draw.text((margin, 50), settings_text(result), fill=TEXT_COLOR, font=text_font)
-    draw.text((margin, 70), f"{when:%Y-%m-%d %H:%M}  |  boardsurvey {__version__}",
-              fill=TEXT_COLOR, font=text_font)
+    draw.text((margin, 16), title, fill=TEXT_COLOR, font=title_font)
+    for i, line in enumerate(lines):
+        draw.text((margin, 50 + 20 * i), line, fill=TEXT_COLOR, font=text_font)
 
     layout = Layout(margin, margin + title_height, scale)
     heat = heatmap_rgba(result, index, pixels_per_cell)
@@ -162,6 +203,10 @@ def report_image(result: Result, index: Optional[int] = None, max_size: int = 16
     for ring in _rings(result):
         points = [layout.to_pixels(x, y, grid.x0, grid.y0) for x, y in ring]
         draw.line(points, fill=OUTLINE_COLOR, width=2)
+    if result.obstacles is not None:  # FIL-4
+        for ring in _rings(result, result.obstacles):
+            points = [layout.to_pixels(x, y, grid.x0, grid.y0) for x, y in ring]
+            draw.line(points, fill=OBSTACLE_COLOR, width=1)
 
     # Legend (COL-1): high value at the top.
     bar_left = margin + map_w + 30
@@ -176,8 +221,7 @@ def report_image(result: Result, index: Optional[int] = None, max_size: int = 16
     for label, y in ((high, bar_top), (middle, bar_top + bar_height / 2), (low, bar_top + bar_height)):
         draw.text((bar_left + bar_width + 6, y - 8), label, fill=TEXT_COLOR, font=text_font)
 
-    draw.text((margin, height - footer_height), statistics_text(result, index),
-              fill=TEXT_COLOR, font=text_font)
+    draw.text((margin, height - footer_height), footer, fill=TEXT_COLOR, font=text_font)
     return image.convert("RGB")
 
 

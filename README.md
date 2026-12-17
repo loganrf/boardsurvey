@@ -3,7 +3,7 @@ A KiCad plugin to help assess and plan HDI layouts.
 
 boardsurvey generates a heatmap of signal density/copper utilization across the PCB to indicate high traffic zones and help with splitting signals across multi-layer designs.
 
-> **Status:** testing. Version 0.2.0 has the full analysis. The automatic tests use a simulated KiCad board. The tests in a real KiCad are not complete yet. The full specification is in [docs/SPEC.md](docs/SPEC.md).
+> **Status:** testing. Version 0.3.0 has the full analysis, obstacle filters, and a manual scale range. The automatic tests use a simulated KiCad board. The tests in a real KiCad are not complete yet. The full specification is in [docs/SPEC.md](docs/SPEC.md).
 
 ## Inputs
 - PCB (inferred from open files)
@@ -11,12 +11,14 @@ boardsurvey generates a heatmap of signal density/copper utilization across the 
 - Grid Size: Determines the x-y size of the analysis square. Defaults to 1.5mm. Remember, this square also cuts vertically across all layers selected for analysis
 - Output Color Scale: Defaults to a red-green gradient. Red indicates high utilization of available area, green indicates lower.
 - Normalized/Absolute: If normalized scale is selected, either end of the gradient is pegged to the highest and lowest value in the dataset. For absolute, Red always equates to 100% and green to 0%
+- Manual range: the two ends of the scale are values that you set, for example 0 % to 40 %. Use this to compare boards or revisions with the same colors. In normalized mode, you can also ignore a percentage of outlier cells at each end of the scale.
+- Obstacles: copper that is not routing space, for example the pads of mounting holes. Obstacles are removed from the available area and from the copper area, so that they do not set the top of the normalized scale. By default, footprints with references that start with `H` and footprints that are not in the schematic are obstacles. You can add references and patterns (`H*, J5`), use the footprints that are selected in the PCB Editor, or select footprints by attribute (excluded from BOM, do not populate). Through-hole pads of the other footprints can count as copper (default), be obstacles, or be ignored.
 
 ## Outputs
 
 ![Heatmap of a synthetic four-layer board](docs/images/example.png)
 
-*Synthetic board, 80 mm × 50 mm, four copper layers, 1 mm grid, normalized scale, zone fills excluded. The red area is a BGA with via fanout.*
+*Synthetic board, 80 mm × 50 mm, four copper layers, 1 mm grid, normalized scale, zone fills excluded. The red area is a BGA with via fanout. The two mounting holes `H1` and `H2` (bottom corners) are obstacles, so they do not set the top of the scale.*
 
 - **Result window:** the heatmap, the board outline, and the legend. Select the combined view or one layer. Put the pointer on a cell to see its values. The window also shows the minimum, maximum, mean, and overall utilization, and the five cells with the highest utilization.
 - **PNG file:** the heatmap with a title, the settings, and the legend (as above).
@@ -40,6 +42,7 @@ boardsurvey keeps the last settings for each board. If boardsurvey stops with an
 - Text on copper layers is not part of the calculation. The result window shows a warning if the board has copper text.
 - Rectangles with round corners are calculated with sharp corners.
 - Teardrops count as routing, not as zones.
+- Rule areas (keepouts) are not obstacles yet.
 - A grid of more than 1 000 000 cells is not permitted. A dense board with a 0.2 mm grid can take approximately 30 s. The progress window has a **Cancel** button.
 
 Refer to [docs/SPEC.md, section 12.2](docs/SPEC.md#122-known-limits).
@@ -145,11 +148,11 @@ Each CI run also attaches the package archive as the `boardsurvey-pcm-package` a
 4. Push a tag with the same version:
 
    ```bash
-   git tag v0.2.0
+   git tag v0.3.0
    ```
 
    ```bash
-   git push origin v0.2.0
+   git push origin v0.3.0
    ```
 
 The release workflow then does these steps:

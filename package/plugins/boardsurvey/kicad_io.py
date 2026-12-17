@@ -31,7 +31,7 @@ from kipy.util.board_layer import COPPER_LAYERS, is_copper_layer
 
 from . import geometry as G
 from .grid import Cancelled
-from .model import BoardSnapshot, Layer
+from .model import BoardSnapshot, FootprintInfo, Layer, Settings
 
 log = logging.getLogger("boardsurvey")
 
@@ -188,6 +188,44 @@ def copper_layers(board) -> List[Layer]:
     return layers
 
 
+def footprint_info(footprint) -> FootprintInfo:
+    """Return the data of a footprint that the filters use (section 6.5)."""
+    try:
+        reference = footprint.reference_field.text.value
+    except Exception:
+        reference = ""
+    try:
+        library = str(footprint.definition.id)
+    except Exception:
+        library = ""
+    attributes = getattr(footprint, "attributes", None)
+    return FootprintInfo(
+        reference=reference,
+        library="" if library == ":" else library,
+        not_in_schematic=bool(getattr(attributes, "not_in_schematic", False)),
+        exclude_from_bom=bool(getattr(attributes, "exclude_from_bill_of_materials", False)),
+        do_not_populate=bool(getattr(attributes, "do_not_populate", False)),
+    )
+
+
+def selected_references(board) -> List[str]:
+    """Return the references of the footprints that are selected in the PCB Editor (FIL-3)."""
+    from kipy.board_types import FootprintInstance
+    from kipy.proto.common.types.enums_pb2 import KiCadObjectType
+
+    items = board.get_selection(types=[KiCadObjectType.KOT_PCB_FOOTPRINT])
+    references = [footprint_info(item).reference for item in items
+                  if isinstance(item, FootprintInstance)]
+    return sorted({r for r in references if r}, key=natural_key)
+
+
+def natural_key(text: str):
+    """Sort key: "H2" before "H10"."""
+    import re
+
+    return [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", text)]
+
+
 def _zone_label(zone, names: Dict[int, str]) -> str:
     if zone.name:
         return zone.name
@@ -196,9 +234,14 @@ def _zone_label(zone, names: Dict[int, str]) -> str:
 
 
 def read_board(board, progress: Optional[Progress] = None,
-               cancel: Optional[Cancel] = None) -> BoardSnapshot:
-    """Read the board data that the analysis needs (all copper layers)."""
+               cancel: Optional[Cancel] = None, settings: Optional[Settings] = None) -> BoardSnapshot:
+    """Read the board data that the analysis needs (all copper layers).
+
+    The footprint filters of the settings (section 6.5) decide which
+    footprints are obstacles. The other settings do not change the data.
+    """
     report = progress or (lambda fraction, text: None)
+    settings = settings or Settings()
 
     def step(fraction: float, text: str) -> None:
         if cancel is not None and cancel():
@@ -257,28 +300,56 @@ def read_board(board, progress: Optional[Progress] = None,
     for layer, (centers, diameters) in via_centers.items():
         routing[layer] += G.disks(centers, diameters)
 
-    # Pads: KiCad gives the pad shape for each layer.
+    # Footprints: the filters make some footprints obstacles (FIL-1).
+    step(0.35, "Reading the footprints")
+    footprints = list(board.get_footprints())
+    excluded_pads = set()
+    excluded_refs: List[str] = []
+    footprint_shapes: List[Tuple[BoardShape, bool]] = []
+    for footprint in footprints:
+        info = footprint_info(footprint)
+        excluded = settings.excludes(info)
+        definition = footprint.definition
+        if excluded:
+            excluded_refs.append(info.reference or "?")
+            excluded_pads.update(pad.id.value for pad in definition.pads)
+        footprint_shapes += [(shape, excluded) for shape in definition.shapes]
+
+    # Pads: KiCad gives the pad shape for each layer. kipy does not tell
+    # which pad a polygon is for, so each group of pads has its own call.
     step(0.4, "Reading the pads")
     pads = list(board.get_pads())
     npth_holes: List[BaseGeometry] = []
+    groups: Dict[str, list] = {"excluded": [], "tht": [], "other": []}
     for pad in pads:
         if pad.pad_type == board_types_pb2.PadType.PT_NPTH:
             drill = pad.padstack.drill
             size = drill.diameter
-            if size.x <= 0:
-                continue
-            if drill.shape == board_types_pb2.DrillShape.DS_OBLONG:
-                hole = G.oblong(mm(pad.position), size.x * NM_TO_MM, size.y * NM_TO_MM,
-                                pad.padstack.angle.degrees)
-            else:
-                hole = G.circle(mm(pad.position), size.x * NM_TO_MM / 2.0)
-            npth_holes.append(hole)
+            if size.x > 0:
+                if drill.shape == board_types_pb2.DrillShape.DS_OBLONG:
+                    hole = G.oblong(mm(pad.position), size.x * NM_TO_MM, size.y * NM_TO_MM,
+                                    pad.padstack.angle.degrees)
+                else:
+                    hole = G.circle(mm(pad.position), size.x * NM_TO_MM / 2.0)
+                npth_holes.append(hole)
+        if pad.id.value in excluded_pads:
+            groups["excluded"].append(pad)
+        elif pad.pad_type == board_types_pb2.PadType.PT_PTH:
+            groups["tht"].append(pad)
+        else:
+            groups["other"].append(pad)
+    obstacles: Dict[int, List[BaseGeometry]] = defaultdict(list)
+    tht_pads: Dict[int, List[BaseGeometry]] = defaultdict(list)
+    targets = {"excluded": obstacles, "tht": tht_pads, "other": routing}
     if pads:
         for i, layer in enumerate(ids):
             step(0.4 + 0.2 * i / len(ids), f"Reading the pads on {names[layer]}")
-            for polygon in board.get_pad_shapes_as_polygons(pads, layer):
-                if polygon is not None:
-                    routing[layer].append(polygon_with_holes(polygon))
+            for group, members in groups.items():
+                if not members:
+                    continue
+                for polygon in board.get_pad_shapes_as_polygons(members, layer):
+                    if polygon is not None:
+                        targets[group][layer].append(polygon_with_holes(polygon))
 
     # Zones: copper zones go to "zones" (IN-6), teardrops go to "routing".
     step(0.6, "Reading the zones")
@@ -301,18 +372,16 @@ def read_board(board, progress: Optional[Progress] = None,
 
     # Graphic shapes: Edge.Cuts outline, and shapes on copper layers.
     step(0.75, "Reading the board outline and graphic shapes")
-    shapes: List[BoardShape] = list(board.get_shapes())
-    for footprint in board.get_footprints():
-        shapes += list(footprint.definition.shapes)
+    shapes = [(shape, False) for shape in board.get_shapes()] + footprint_shapes
     edge_lines: List[BaseGeometry] = []
-    for shape in shapes:
+    for shape, excluded in shapes:
         layer = shape.layer
         if layer == BoardLayer.BL_Edge_Cuts:
             edge_lines += shape_lines(shape)
         elif layer in id_set:
             area = shape_area(shape)
             if not area.is_empty:
-                routing[layer].append(area)
+                (obstacles if excluded else routing)[layer].append(area)
 
     # Copper text is not part of the analysis (docs/SPEC.md, section 6.3).
     try:
@@ -344,6 +413,9 @@ def read_board(board, progress: Optional[Progress] = None,
         npth_holes=npth_holes,
         routing=dict(routing),
         zones=dict(zones),
+        tht_pads=dict(tht_pads),
+        obstacles=dict(obstacles),
+        excluded=sorted(excluded_refs, key=natural_key),
         unfilled_zones=unfilled,
         grid_origin=origin,
         board_file=board_file,

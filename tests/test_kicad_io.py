@@ -10,8 +10,8 @@ from boardsurvey import kicad_io
 from boardsurvey.analysis import analyze
 from boardsurvey.grid import Cancelled
 from boardsurvey.model import Settings
-from fake_kicad import (B, BL, EDGE, F, IN1, IN2, FakeBoard, FakeFootprint, arc, arc_track,
-                        circle, pad, rectangle, rectangle_outline, segment, track, via, zone)
+from fake_kicad import (B, BL, EDGE, F, IN1, IN2, FakeBoard, arc, arc_track, circle, footprint,
+                        mounting_hole, pad, rectangle, rectangle_outline, segment, track, via, zone)
 
 FOUR = (F, IN1, IN2, B)
 CIRCLE_TOLERANCE = 2e-3  # A circle is a polygon with 64 sides.
@@ -87,10 +87,13 @@ def test_pads_and_npth_holes():
             drill_shape=bt.DrillShape.DS_OBLONG, angle=90.0),
     ])
     snapshot = kicad_io.read_board(board)
-    assert area(snapshot, F) == pytest.approx(3.0)
-    assert area(snapshot, B) == pytest.approx(1.0)
-    assert [("get_pad_shapes_as_polygons", F), ("get_pad_shapes_as_polygons", B)] == \
-        [c for c in board.calls if isinstance(c, tuple)]
+    assert area(snapshot, F) == pytest.approx(2.0)  # SMD pad
+    assert B not in snapshot.routing
+    assert area(snapshot, F, "tht_pads") == pytest.approx(1.0)  # Through-hole pad (FIL-5)
+    assert area(snapshot, B, "tht_pads") == pytest.approx(1.0)
+    # One call for each group of pads (through-hole, other) on each layer
+    assert [c for c in board.calls if isinstance(c, tuple)] == \
+        [("get_pad_shapes_as_polygons", F)] * 2 + [("get_pad_shapes_as_polygons", B)] * 2
     round_hole, slot = snapshot.npth_holes
     assert round_hole.area == pytest.approx(math.pi * 2.25, rel=CIRCLE_TOLERANCE)
     assert slot.bounds == pytest.approx((29.5, 18.5, 30.5, 21.5), abs=1e-6)
@@ -122,8 +125,8 @@ def test_graphic_shapes_on_copper_and_footprints():
             rectangle(B, (10, 10), (14, 12), width=0.1, filled=False),
             *rectangle_outline(0, 0, 50, 40),
         ],
-        footprints=[FakeFootprint([segment(B, (0, 30), (5, 30), 0.5),
-                                   arc(EDGE, (60, 0), (65, 5), (60, 10))])],
+        footprints=[footprint("U1", [segment(B, (0, 30), (5, 30), 0.5),
+                                     arc(EDGE, (60, 0), (65, 5), (60, 10))])],
     )
     snapshot = kicad_io.read_board(board)
     segment_area = 10 * 0.2 + math.pi * 0.01

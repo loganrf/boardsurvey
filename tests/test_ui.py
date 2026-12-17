@@ -50,16 +50,44 @@ class Controller:
 
 def test_settings_dialog(wx_app):
     chosen = Settings(layers=["F.Cu", "B.Cu"], grid_mm=0.5, scale="viridis", mode="normalized",
-                      include_zones=False, origin="grid", hide_partial=True, overlay_layer="Drawings")
+                      include_zones=False, origin="grid", hide_partial=True, overlay_layer="Drawings",
+                      exclude_refs="H*, J5", exclude_not_in_schematic=False, exclude_not_in_bom=True,
+                      exclude_dnp=True, tht_pads="obstacle", clip_pct=2.5, range_min_pct=10,
+                      range_max_pct=40)
     dialog = ui.SettingsDialog(None, "demo.kicad_pcb", ["F.Cu", "GND", "B.Cu"],
                                ["Eco2.User", "Drawings"], chosen)
     try:
         assert dialog.settings() == chosen
+        assert dialog.clip.IsEnabled() and not dialog.range_min.IsEnabled()
+        assert not dialog.use_selection.IsEnabled()  # No selection callback
         dialog._check_all(True)
         assert dialog.settings().layers is None  # All layers
         dialog._check_all(False)
         dialog._on_analyze(None)
         assert dialog.problem.GetLabel() == "Select one or more copper layers."
+    finally:
+        dialog.Destroy()
+
+
+def test_manual_range_and_selection(wx_app):
+    selections = [["H1", "J5", "MH2"], []]
+    dialog = ui.SettingsDialog(None, "demo.kicad_pcb", ["F.Cu"], ["Eco2.User"], Settings(),
+                               get_selection=lambda: selections.pop(0))
+    try:
+        dialog.mode.SetSelection(2)
+        dialog._update_mode()
+        assert dialog.range_max.IsEnabled() and not dialog.clip.IsEnabled()
+        dialog.range_min.SetValue(50.0)
+        dialog.range_max.SetValue(20.0)
+        dialog._on_analyze(None)
+        assert "minimum must be less" in dialog.problem.GetLabel()
+
+        dialog.exclude.SetValue("H*, j5")
+        dialog._on_use_selection(None)
+        assert dialog.exclude.GetValue() == "H*, j5, H1, MH2"
+        assert dialog.problem.GetLabel() == ""
+        dialog._on_use_selection(None)  # Nothing is selected.
+        assert "Select one or more footprints" in dialog.problem.GetLabel()
     finally:
         dialog.Destroy()
 

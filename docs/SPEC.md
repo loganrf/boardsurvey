@@ -3,7 +3,7 @@
 | Item | Value |
 | --- | --- |
 | Document status | Draft |
-| Document version | 0.3 |
+| Document version | 0.4 |
 | Date | 2026-12-17 |
 | Source | `README.md` (commit `2146888`) |
 | Writing standard | ASD-STE100 (Simplified Technical English) |
@@ -43,10 +43,12 @@ The designer uses the heatmap to find areas of high routing density. The designe
 | Cell | One square of the analysis grid. A cell goes vertically through all selected layers. |
 | Selected layers | The copper layers that the user selects for the analysis. *N* is the number of selected layers. |
 | Board region | The area inside the board outline, less the area of internal cutouts. KiCad defines the outline on the `Edge.Cuts` layer. |
-| Available area | The area of a cell that is in the board region. Symbol: *A*<sub>avail</sub>. |
-| Copper area | The area of a cell, on one layer, that has copper. An area with two or more copper items is counted one time only. Symbol: *A*<sub>Cu</sub>. |
+| Board area of a cell | The area of a cell that is in the board region. |
+| Obstacle | Copper that is not routing space, for example the pad of a mounting hole. Section 6.5 tells which copper is an obstacle. |
+| Available area | The board area of a cell on one layer, less the obstacles on that layer. Symbol: *A*<sub>avail</sub>(cell, layer). |
+| Copper area | The area of a cell, on one layer, that has copper and is not an obstacle. An area with two or more copper items is counted one time only. Symbol: *A*<sub>Cu</sub>. |
 | Utilization | The ratio of copper area to available area. The value is from 0 % to 100 %. |
-| Partial cell | A cell with an available area of less than 25 % of the full cell area. This occurs at the board edge and at cutouts. |
+| Partial cell | A cell with a mean available area (mean of the selected layers) of less than 25 % of the full cell area. This occurs at the board edge, at cutouts, and at obstacles. |
 | Heatmap | An image that shows the utilization of each cell as a color. |
 | Overlay | A heatmap image that the plugin puts on the board as a KiCad reference image. |
 | IPC API | The KiCad inter-process API. A plugin uses it to read and change the open board. |
@@ -102,11 +104,16 @@ On Linux, KiCad uses the system Python interpreter. The user must install the wx
 | IN-2 | Must | Copper layers | List of check boxes | All enabled copper layers | At least one layer | The list shows the layer names that the board uses (user names, if set). |
 | IN-3 | Must | Grid size | Number (mm) | 1.5 mm | 0.1 mm to 50 mm, step 0.05 mm | The cells are square. |
 | IN-4 | Must | Color scale | List | Red–green | Refer to Section 7 | |
-| IN-5 | Must | Scale mode | Normalized or Absolute | Absolute | — | Refer to Section 7. Refer also to DEC-1. |
+| IN-5 | Must | Scale mode | Absolute, Normalized, or Manual range | Absolute | — | Refer to Section 7. Refer also to DEC-1. |
 | IN-6 | Should | Include zone fills | Check box | On | — | When off, the plugin ignores copper zones. Use this to see routing density without planes. |
 | IN-7 | Should | Grid origin | Board corner or KiCad grid origin | Board corner | — | Board corner is the top-left corner of the bounding box of the board region. |
 | IN-8 | Should | Hide partial cells | Check box | Off | — | When on, partial cells have no color. |
 | IN-9 | Should | Overlay layer | List | `Eco2.User` | Enabled non-copper user layers | Refer to OUT-6. Refer also to DEC-6. |
+| IN-13 | Should | Obstacle footprints | Text: references and patterns | `H*` | — | Refer to FIL-2 and FIL-3. `H` is the reference prefix of mounting holes in the KiCad libraries. |
+| IN-14 | Should | Obstacle footprint attributes | Check boxes: not in schematic, excluded from BOM, do not populate | Not in schematic: on. The others: off. | — | Refer to FIL-2. |
+| IN-15 | Should | Through-hole pads | Count as copper, Obstacles, or Ignore | Count as copper | — | Refer to FIL-5. |
+| IN-16 | Should | Ignore outliers | Number (% of cells at each end) | 0 % | 0 % to 10 % | Normalized mode only. Refer to Section 7.1. |
+| IN-17 | Should | Manual range | Two numbers (%) | 0 % to 50 % | 0 % to 100 %. The minimum must be less than the maximum. | Manual range mode only. Refer to Section 7.1. |
 
 | ID | Priority | Requirement |
 | --- | --- | --- |
@@ -149,7 +156,7 @@ The plugin makes one copper set for each selected layer. The copper set is the u
 
 | ID | Priority | Requirement |
 | --- | --- | --- |
-| CAL-8 | Must | The copper area of a cell on a layer is: *A*<sub>Cu</sub>(cell, layer) = area(copper set(layer) ∩ cell ∩ board region). |
+| CAL-8 | Must | The copper area of a cell on a layer is: *A*<sub>Cu</sub>(cell, layer) = area(copper set(layer) ∩ cell ∩ board region − obstacles(layer)). |
 | CAL-9 | Must | An area with overlapping copper items (for example, a track on a zone) must count one time only. |
 | CAL-10 | Must | If a copper zone on a selected layer is not filled, the plugin must show a warning (ERR-6). |
 | CAL-11 | Should | The warning must let the user refill the zones before the analysis (`Board.refill_zones`). |
@@ -158,8 +165,11 @@ The plugin makes one copper set for each selected layer. The copper set is the u
 
 For each cell:
 
-- Combined utilization: *U*(cell) = Σ<sub>layers</sub> *A*<sub>Cu</sub>(cell, layer) / (*N* × *A*<sub>avail</sub>(cell))
-- Layer utilization: *U*<sub>layer</sub>(cell) = *A*<sub>Cu</sub>(cell, layer) / *A*<sub>avail</sub>(cell)
+- Available area: *A*<sub>avail</sub>(cell, layer) = area(cell ∩ board region) − area(cell ∩ board region ∩ obstacles(layer))
+- Combined utilization: *U*(cell) = Σ<sub>layers</sub> *A*<sub>Cu</sub>(cell, layer) / Σ<sub>layers</sub> *A*<sub>avail</sub>(cell, layer)
+- Layer utilization: *U*<sub>layer</sub>(cell) = *A*<sub>Cu</sub>(cell, layer) / *A*<sub>avail</sub>(cell, layer). If *A*<sub>avail</sub>(cell, layer) = 0, the layer utilization of the cell has no value.
+
+If there are no obstacles, *A*<sub>avail</sub> is the same on all layers, and the combined utilization is Σ<sub>layers</sub> *A*<sub>Cu</sub>(cell, layer) / (*N* × *A*<sub>avail</sub>(cell)).
 
 Example (from the README): a board has two copper layers. One layer has a plane that covers 100 % of the board. The other layer has no copper. Each full cell then has a combined utilization of 50 %.
 
@@ -169,6 +179,19 @@ Example (from the README): a board has two copper layers. One layer has a plane 
 | CAL-13 | Should | The plugin must calculate the layer utilization for each cell and each selected layer. |
 | CAL-14 | Must | For each cell, the error must be less than 0.5 percentage points. The reference is an exact polygon calculation. A raster method is permitted if it meets this limit. |
 
+### 6.5 Obstacles and filters
+
+Some copper is not routing space. Examples are the pads of mounting holes, and the pads of connectors and other through-hole parts. These pads have copper on all layers. If they count as copper, their cells show 100 % on all layers. In Normalized mode, these cells then set *U*<sub>max</sub>, and the colors of the routing areas are compressed. The filters make this copper an obstacle: the plugin removes it from the available area and from the copper area.
+
+| ID | Priority | Requirement |
+| --- | --- | --- |
+| FIL-1 | Should | The pads and the copper graphic shapes of an obstacle footprint are obstacles. |
+| FIL-2 | Should | A footprint is an obstacle footprint if its reference matches a pattern of IN-13, or if it has an attribute that IN-14 selects. A pattern can be a full reference (`J5`) or can use `*` and `?` (`H*`). Commas, semicolons, and spaces separate the patterns. Upper and lower case are the same. |
+| FIL-3 | Should | The settings dialog must have a **Use selection** button. It adds the references of the footprints that are selected in the PCB Editor to IN-13. |
+| FIL-4 | Should | The result window, the PNG file, and the JSON file must show the references of the obstacle footprints. The heatmap must show the outline of the obstacles. |
+| FIL-5 | Should | IN-15 sets what the plugin does with plated through-hole pads of the other footprints: count them as copper, make them obstacles, or ignore them (their area is empty board). |
+| FIL-6 | Should | The obstacles of a layer must change only the cells of that layer. A cell with obstacles on all selected layers has no available area and is not in the result (CAL-6). |
+
 ## 7. Color scale
 
 ### 7.1 Scale position
@@ -176,9 +199,12 @@ Example (from the README): a board has two copper layers. One layer has a plane 
 The plugin changes each utilization value into a scale position *t* from 0 to 1.
 
 - **Absolute** mode: *t* = *U*. Thus, 0 % is always at the low end and 100 % is always at the high end.
-- **Normalized** mode: *t* = (*U* − *U*<sub>min</sub>) / (*U*<sub>max</sub> − *U*<sub>min</sub>). *U*<sub>min</sub> and *U*<sub>max</sub> are the lowest and highest values in the result. If *U*<sub>max</sub> = *U*<sub>min</sub>, then *t* = 0 for all cells.
+- **Normalized** mode: *t* = (*U* − *U*<sub>min</sub>) / (*U*<sub>max</sub> − *U*<sub>min</sub>). *U*<sub>min</sub> and *U*<sub>max</sub> are the lowest and highest values in the result. If *U*<sub>max</sub> = *U*<sub>min</sub>, then *t* = 0 for all cells. If IN-16 is more than 0, *U*<sub>min</sub> and *U*<sub>max</sub> are the IN-16 percentile and the (100 − IN-16) percentile of the cell values.
+- **Manual range** mode: *t* = (*U* − *U*<sub>low</sub>) / (*U*<sub>high</sub> − *U*<sub>low</sub>). *U*<sub>low</sub> and *U*<sub>high</sub> come from IN-17. Use this mode to compare boards, or revisions of one board, with the same colors.
 
-Partial cells are part of *U*<sub>min</sub> and *U*<sub>max</sub> only if IN-8 is off.
+If *t* is less than 0 or more than 1, the plugin uses 0 or 1: the cell gets the color at the end of the scale.
+
+Partial cells are part of *U*<sub>min</sub> and *U*<sub>max</sub> only if IN-8 is off. In the view of one layer, only the cells with available area on that layer are part of the range.
 
 ### 7.2 Scales
 
@@ -195,6 +221,7 @@ The plugin must use linear interpolation in sRGB between the stops of a scale.
 | COL-1 | Must | Each image must have a legend. The legend shows the scale and the values at its two ends. |
 | COL-2 | Must | In Normalized mode, the legend must show the real values of *U*<sub>min</sub> and *U*<sub>max</sub>. |
 | COL-3 | Must | A cell that is not in the result has no color. |
+| COL-4 | Should | The legend must show when cells are outside the range of the scale: the end label starts with `>=` or `<=`. |
 
 ## 8. Outputs
 
@@ -220,10 +247,10 @@ The default folder is the project folder of the board. The default file name is 
 | `col` | — | Column index. 0 is the left column. |
 | `row` | — | Row index. 0 is the top row. |
 | `x_min_mm`, `y_min_mm`, `x_max_mm`, `y_max_mm` | mm | Cell limits in KiCad board coordinates. The Y axis goes down. |
-| `available_mm2` | mm² | Available area. |
+| `available_mm2` | mm² | Mean available area of the selected layers. Without obstacles, this is the board area of the cell. |
 | `partial` | 0 or 1 | 1 if the cell is a partial cell. |
 | `utilization_pct` | % | Combined utilization. |
-| `<layer name>_pct` | % | Layer utilization. One column for each selected layer. |
+| `<layer name>_pct` | % | Layer utilization. One column for each selected layer. Empty if the layer has no available area in the cell. |
 
 The plugin must write numbers with a period as the decimal separator. It must write values in percent with three decimal places.
 
@@ -250,8 +277,12 @@ The user clicks the boardsurvey button on the PCB Editor toolbar. The user can a
 
 The dialog shows the inputs of Section 5 and these buttons:
 
+- **All** and **None**: select all copper layers, or no copper layers.
+- **Use selection**: adds the selected footprints to IN-13 (FIL-3).
 - **Analyze**: starts the calculation.
 - **Cancel**: stops the calculation, or closes the dialog.
+
+The dialog has two columns: the analysis settings at the left, and the color scale and obstacle settings at the right.
 
 During the calculation, the dialog shows a progress bar. The user interface must not freeze. The user can stop the calculation at any time.
 
@@ -333,6 +364,8 @@ Rules:
 | Circles | A circle (round track end, via pad, circle shape) becomes a polygon with 64 sides. Its area is 0.16 % less than the area of the circle. The effect on a cell is much less than the CAL-14 limit. |
 | Cell areas | Exact polygon intersection, not a raster method (CAL-14). The plugin divides the grid into two blocks again and again, and cuts the geometry at each step. A block that is fully copper (or fully board) gets full cells without more steps. |
 | Zone fills | KiCad gives the zone fills as "fractured" polygons. The plugin repairs them before the union. |
+| Pad groups | `Board.get_pad_shapes_as_polygons` does not tell which pad a polygon is for, and it gives no entry for a pad without a shape on the layer. Thus, the plugin sends the pads of obstacle footprints, the through-hole pads, and the other pads in separate calls: a maximum of three calls for each layer (PRF-2). |
+| Footprint of a pad | The plugin uses the pad list of each footprint (`FootprintInstance.definition.pads`). `Pad.parent` needs KiCad 10.0.6. |
 | Threads | The plugin calculates the layers in parallel threads. GEOS lets threads operate at the same time. |
 | Statistics | "Mean of cells" is the mean of the cell values. "Overall" is the total copper area divided by *N* × the total available area. |
 | Overlay | The PNG file has 300 pixels per inch. KiCad uses this value for the natural size of the image. The plugin sets the image scale so that the image width is the grid width. The image position is the center of the grid. |
@@ -344,6 +377,9 @@ Rules:
 - A rectangle with round corners is calculated with sharp corners.
 - Teardrops are routing copper, not zones. When **Include zone fills** is off, the teardrops stay in the result.
 - A via pad is a circle with the diameter that the padstack gives for the layer.
+- **Use selection** adds references. Footprints that have the same reference (for example `REF**`) all become obstacles.
+- Rule areas (keepouts) are not obstacles yet.
+- Copper zones that fill around an obstacle footprint are counted as copper. Only the copper of the footprint is an obstacle.
 - Copper zones in footprints are not tested.
 - The tests use the real `kipy` data classes and a fake board. The tests in a real KiCad (AT-8 to AT-12, OVL-1) are not done yet.
 
@@ -412,6 +448,10 @@ The package archives are assets of the GitHub releases.
 | AT-11 | Place an overlay. Use **Undo**. | The overlay is removed. No other change. |
 | AT-12 | Run AT-1 and AT-8 in KiCad 11. | Same results. |
 | AT-13 | Do the PRF-1 test. | Analysis time is less than 10 s. |
+| AT-14 | Board of AT-1 with a plated mounting hole `H1` (6 mm pad on both layers). Normalized mode. | With the default filters, the mounting hole cells are not in the result, and *U*<sub>max</sub> is the same as without the mounting hole. With `H1` removed from IN-13, *U*<sub>max</sub> is 100 %. |
+| AT-15 | An obstacle covers one cell on `F.Cu` only. `B.Cu` has copper on 50 % of the cell. | Combined utilization of the cell: 50 %. The `F.Cu` utilization of the cell has no value. |
+| AT-16 | Manual range 60 % to 90 %. Cells from 50 % to 100 %. | A 75 % cell has *t* = 0.5. The legend shows `<= 60.0 %` and `>= 90.0 %`. |
+| AT-17 | Select two footprints in the PCB Editor. Click **Use selection**. | IN-13 shows their references. |
 
 ## 15. Design decisions
 
