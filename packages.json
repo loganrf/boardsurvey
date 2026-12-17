@@ -3,7 +3,7 @@
         {
             "name": "boardsurvey",
             "description": "Copper utilization heatmap to assess and plan HDI layouts.",
-            "description_full": "boardsurvey divides the board into a grid of square cells. For each cell, it calculates the percentage of the available area that has copper, across the copper layers that you select. It shows the result as a heatmap, so that you can find areas of high routing density and move signals to other layers.\n\nThis plugin uses the KiCad IPC API. Turn on the API server in Preferences > Plugins.\n\nThis version is a development release. It installs the toolbar button and connects to KiCad. The analysis is not implemented yet.",
+            "description_full": "boardsurvey divides the board into a grid of square cells. For each cell, it calculates the percentage of the available area that has copper, across the copper layers that you select. It shows the result as a heatmap, so that you can find areas of high routing density and move signals to other layers.\n\nThis plugin uses the KiCad IPC API. Turn on the API server in Preferences > Plugins.\n\nOutputs: a heatmap window with statistics, a PNG report, a CSV file with the value of each cell, and an optional overlay image on a user layer of the board.",
             "identifier": "com.github.loganrf.boardsurvey",
             "type": "plugin",
             "author": {
@@ -25,6 +25,16 @@
                 "heatmap"
             ],
             "versions": [
+                {
+                    "version": "0.2.0",
+                    "status": "testing",
+                    "kicad_version": "10.0",
+                    "runtime": "ipc",
+                    "download_sha256": "e1e31348fcc49895785ce457d54196dfb83e380525526c56b0f08566d23a4866",
+                    "download_size": 51360,
+                    "install_size": 112076,
+                    "download_url": "https://github.com/loganrf/boardsurvey/releases/download/v0.2.0/boardsurvey-0.2.0.zip"
+                },
                 {
                     "version": "0.1.0",
                     "status": "development",
