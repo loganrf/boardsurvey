@@ -26,6 +26,16 @@
             ],
             "versions": [
                 {
+                    "version": "0.3.1",
+                    "status": "testing",
+                    "kicad_version": "10.0",
+                    "runtime": "ipc",
+                    "download_sha256": "4f4963e518299a8d399e2716a0c6c923802d9a7106e1cf3c8b4b3091b225276d",
+                    "download_size": 56915,
+                    "install_size": 133311,
+                    "download_url": "https://github.com/loganrf/boardsurvey/releases/download/v0.3.1/boardsurvey-0.3.1.zip"
+                },
+                {
                     "version": "0.3.0",
                     "status": "testing",
                     "kicad_version": "10.0",
