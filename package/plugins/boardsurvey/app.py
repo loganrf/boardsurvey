@@ -127,7 +127,7 @@ def run_headless(board, key: str) -> int:
 
     log.warning("wxPython is not available. Using the last settings without a window.")
     settings = stored.load(key)
-    snapshot = read_board(board)
+    snapshot = read_board(board, settings=settings)
     result = analyze(snapshot, settings)
     stem = default_output_stem(snapshot)
     png, csv = stem.with_suffix(".png"), stem.with_suffix(".csv")
@@ -171,11 +171,13 @@ class Controller:
     def ask_settings(self, parent) -> bool:
         import wx
 
+        from .kicad_io import selected_references
         from .ui import SettingsDialog
 
         while True:
             dialog = SettingsDialog(parent, self.board.name, [l.name for l in self.layers],
-                                    self.overlay_names, self.settings)
+                                    self.overlay_names, self.settings,
+                                    get_selection=lambda: selected_references(self.board))
             answer = dialog.ShowModal()
             if answer == wx.ID_OK:
                 self.settings = dialog.settings()
@@ -197,7 +199,7 @@ class Controller:
 
         try:
             snapshot = run_with_progress(parent, "boardsurvey: reading the board",
-                                         lambda p, c: read_board(self.board, p, c))
+                                         lambda p, c: read_board(self.board, p, c, self.settings))
             unfilled = unfilled_on(snapshot, self.settings.selected_layers(snapshot.layers))
             if unfilled:
                 choice = ask_unfilled(parent, unfilled)
@@ -207,7 +209,8 @@ class Controller:
                     def refill(progress, cancel):
                         progress(0.1, "Refilling the zones")
                         self.board.refill_zones()
-                        return read_board(self.board, lambda f, t: progress(0.5 + f / 2, t), cancel)
+                        return read_board(self.board, lambda f, t: progress(0.5 + f / 2, t), cancel,
+                                          self.settings)
 
                     snapshot = run_with_progress(parent, "boardsurvey: refilling the zones", refill)
                 else:

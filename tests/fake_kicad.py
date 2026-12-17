@@ -7,11 +7,13 @@ is fake.
 
 import uuid
 
-from kipy.board_types import ArcTrack, BoardShape, Pad, ReferenceImage, Track, Via, Zone
+from kipy.board_types import (ArcTrack, BoardShape, FootprintInstance, Pad, ReferenceImage, Track,
+                              Via, Zone)
 from kipy.board_types import to_concrete_board_shape
 from kipy.geometry import PolygonWithHoles, Vector2
 from kipy.proto.board import board_types_pb2 as bt
 from kipy.proto.common.types import base_types_pb2 as base
+from kipy.util import pack_any
 from kipy.util.board_layer import COPPER_LAYERS
 
 BL = bt.BoardLayer
@@ -166,9 +168,27 @@ def rectangle_outline(x0, y0, x1, y1):
     return [segment(EDGE, a, b) for a, b in zip(corners, corners[1:])]
 
 
-class FakeFootprint:
-    def __init__(self, shapes):
-        self.definition = type("Definition", (), {"shapes": shapes})()
+def footprint(reference, items=(), library="Lib:Part", not_in_schematic=False,
+              exclude_from_bom=False, dnp=False):
+    """A real kipy FootprintInstance. items: pads and graphic shapes in board coordinates."""
+    p = bt.FootprintInstance()
+    _id(p)
+    p.reference_field.text.text.text = reference
+    p.definition.id.library_nickname, p.definition.id.entry_name = library.split(":")
+    p.attributes.not_in_schematic = not_in_schematic
+    p.attributes.exclude_from_bill_of_materials = exclude_from_bom
+    p.attributes.do_not_populate = dnp
+    for item in items:
+        p.definition.items.append(pack_any(item.proto))
+    return FootprintInstance(p)
+
+
+def mounting_hole(reference, center, pad_size=6.0, drill=3.2, layers=(F, B), **attributes):
+    """A plated mounting hole: one through-hole pad on all copper layers."""
+    hole = pad(center, (pad_size, pad_size), layers=layers, pad_type=bt.PadType.PT_PTH,
+               drill=(drill, drill))
+    return footprint(reference, [hole], library="MountingHole:MountingHole_3.2mm_M3_Pad",
+                     **attributes)
 
 
 class FakeBoard:
@@ -182,6 +202,7 @@ class FakeBoard:
         self.tracks, self.vias, self.pads = list(tracks), list(vias), list(pads)
         self.zones, self.shapes, self.footprints = list(zones), list(shapes), list(footprints)
         self.reference_images = []
+        self.selection = []
         self.name = name
         self.layer_names = layer_names or {}
         self.document = base.DocumentSpecifier(board_filename=name)
@@ -208,7 +229,7 @@ class FakeBoard:
         return self.vias
 
     def get_pads(self):
-        return self.pads
+        return self.pads + [p for f in self.footprints for p in f.definition.pads]
 
     def get_zones(self):
         return self.zones
@@ -225,6 +246,10 @@ class FakeBoard:
     def get_reference_images(self):
         return list(self.reference_images)
 
+    def get_selection(self, types=None):
+        self.calls.append("get_selection")
+        return list(self.selection)
+
     def check_padstack_presence_on_layers(self, items, layers):
         self.calls.append("check_padstack_presence_on_layers")
         order = {layer: i for i, layer in enumerate(COPPER_LAYERS)}
@@ -236,6 +261,7 @@ class FakeBoard:
         return result
 
     def get_pad_shapes_as_polygons(self, pads, layer):
+        """As kipy: no entry for a pad that has no shape on the layer."""
         self.calls.append(("get_pad_shapes_as_polygons", layer))
         polygons = []
         for p in pads:

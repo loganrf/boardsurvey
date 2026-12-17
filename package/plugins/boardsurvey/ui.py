@@ -16,11 +16,14 @@ from . import __version__
 from .analysis import Result
 from .colormap import SCALE_LABELS, SCALES, color
 from .grid import Cancelled
-from .model import GRID_MAX_MM, GRID_MIN_MM, GRID_STEP_MM, MODES, ORIGINS, SCALE_NAMES, Settings
-from .render import heatmap_rgba, legend_labels, percent, view_name
+from .model import (CLIP_MAX_PCT, GRID_MAX_MM, GRID_MIN_MM, GRID_STEP_MM, MODES, ORIGINS, SCALE_NAMES,
+                    THT_ACTIONS, Settings)
+from .render import filters_text, heatmap_rgba, legend_labels, percent, scale_text, view_name
 
 TITLE = "boardsurvey"
-MODE_LABELS = {"absolute": "Absolute (0 % to 100 %)", "normalized": "Normalized (lowest to highest)"}
+MODE_LABELS = {"absolute": "Absolute (0 % to 100 %)", "normalized": "Normalized (lowest to highest)",
+               "manual": "Manual range"}
+THT_LABELS = {"copper": "Count as copper", "obstacle": "Obstacles", "ignore": "Ignore (empty board)"}
 ORIGIN_LABELS = {"board": "Board corner", "grid": "KiCad grid origin"}
 PREVIEW_MAX_PX = 2000
 
@@ -91,80 +94,26 @@ def pil_to_wx(image) -> wx.Image:
 
 
 class SettingsDialog(wx.Dialog):
+    """The settings of docs/SPEC.md, section 5, in two columns."""
+
     def __init__(self, parent: Optional[wx.Window], board_name: str, layers: List[str],
-                 overlay_layers: List[str], settings: Settings):
+                 overlay_layers: List[str], settings: Settings,
+                 get_selection: Optional[Callable[[], List[str]]] = None):
         super().__init__(parent, title=f"{TITLE}: {board_name}",
                          style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
         self.layer_names = layers
         self.overlay_names = overlay_layers or [settings.overlay_layer]
+        self.get_selection = get_selection
+
+        columns = wx.BoxSizer(wx.HORIZONTAL)
+        columns.Add(self._analysis_box(settings), 1, wx.EXPAND | wx.RIGHT, 12)
+        right = wx.BoxSizer(wx.VERTICAL)
+        right.Add(self._scale_box(settings), 0, wx.EXPAND | wx.BOTTOM, 12)
+        right.Add(self._obstacle_box(settings), 1, wx.EXPAND)
+        columns.Add(right, 1, wx.EXPAND)
 
         main = wx.BoxSizer(wx.VERTICAL)
-        form = wx.FlexGridSizer(cols=2, vgap=8, hgap=12)
-        form.AddGrowableCol(1)
-
-        # IN-2: copper layers
-        layer_box = wx.BoxSizer(wx.VERTICAL)
-        self.layers = wx.CheckListBox(self, choices=layers, size=(-1, min(220, 26 * len(layers) + 10)))
-        selected = set(layers if settings.layers is None else settings.layers)
-        for i, name in enumerate(layers):
-            self.layers.Check(i, name in selected)
-        buttons = wx.BoxSizer(wx.HORIZONTAL)
-        all_button = wx.Button(self, label="All")
-        none_button = wx.Button(self, label="None")
-        all_button.Bind(wx.EVT_BUTTON, lambda e: self._check_all(True))
-        none_button.Bind(wx.EVT_BUTTON, lambda e: self._check_all(False))
-        buttons.Add(all_button, 0, wx.RIGHT, 6)
-        buttons.Add(none_button)
-        layer_box.Add(self.layers, 1, wx.EXPAND)
-        layer_box.Add(buttons, 0, wx.TOP, 4)
-        form.Add(wx.StaticText(self, label="Copper layers:"), 0, wx.ALIGN_TOP | wx.TOP, 4)
-        form.Add(layer_box, 1, wx.EXPAND)
-
-        # IN-3: grid size
-        self.grid = wx.SpinCtrlDouble(self, min=GRID_MIN_MM, max=GRID_MAX_MM,
-                                      initial=settings.grid_mm, inc=GRID_STEP_MM)
-        self.grid.SetDigits(2)
-        grid_row = wx.BoxSizer(wx.HORIZONTAL)
-        grid_row.Add(self.grid)
-        grid_row.Add(wx.StaticText(self, label="mm"), 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 6)
-        form.Add(wx.StaticText(self, label="Grid size:"), 0, wx.ALIGN_CENTER_VERTICAL)
-        form.Add(grid_row)
-
-        # IN-4, IN-5: color scale and scale mode
-        self.scale = wx.Choice(self, choices=[SCALE_LABELS[s] for s in SCALE_NAMES])
-        self.scale.SetSelection(SCALE_NAMES.index(settings.scale))
-        form.Add(wx.StaticText(self, label="Color scale:"), 0, wx.ALIGN_CENTER_VERTICAL)
-        form.Add(self.scale, 0, wx.EXPAND)
-        self.mode = wx.RadioBox(self, label="Scale mode", choices=[MODE_LABELS[m] for m in MODES],
-                                majorDimension=1, style=wx.RA_SPECIFY_COLS)
-        self.mode.SetSelection(MODES.index(settings.mode))
-        form.Add(wx.StaticText(self, label=""))
-        form.Add(self.mode, 0, wx.EXPAND)
-
-        # IN-6, IN-7, IN-8
-        self.include_zones = wx.CheckBox(self, label="Include zone fills (planes)")
-        self.include_zones.SetValue(settings.include_zones)
-        self.hide_partial = wx.CheckBox(self, label="Hide partial cells at the board edge")
-        self.hide_partial.SetValue(settings.hide_partial)
-        form.Add(wx.StaticText(self, label=""))
-        form.Add(self.include_zones)
-        form.Add(wx.StaticText(self, label=""))
-        form.Add(self.hide_partial)
-        self.origin = wx.Choice(self, choices=[ORIGIN_LABELS[o] for o in ORIGINS])
-        self.origin.SetSelection(ORIGINS.index(settings.origin))
-        form.Add(wx.StaticText(self, label="Grid origin:"), 0, wx.ALIGN_CENTER_VERTICAL)
-        form.Add(self.origin, 0, wx.EXPAND)
-
-        # IN-9: overlay layer
-        self.overlay = wx.Choice(self, choices=self.overlay_names)
-        if settings.overlay_layer in self.overlay_names:
-            self.overlay.SetSelection(self.overlay_names.index(settings.overlay_layer))
-        else:
-            self.overlay.SetSelection(0)
-        form.Add(wx.StaticText(self, label="Overlay layer:"), 0, wx.ALIGN_CENTER_VERTICAL)
-        form.Add(self.overlay, 0, wx.EXPAND)
-
-        main.Add(form, 1, wx.EXPAND | wx.ALL, 12)
+        main.Add(columns, 1, wx.EXPAND | wx.ALL, 12)
 
         # ERR-4: problems show here.
         self.problem = wx.StaticText(self, label="")
@@ -180,13 +129,169 @@ class SettingsDialog(wx.Dialog):
         main.Add(button_row, 0, wx.EXPAND | wx.ALL, 12)
 
         self.analyze.Bind(wx.EVT_BUTTON, self._on_analyze)
+        self._update_mode()
         self.SetSizerAndFit(main)
         self.SetMinSize(self.GetSize())
         self.CentreOnScreen()
 
+    # Layout
+    def _analysis_box(self, settings: Settings) -> wx.Sizer:
+        box = wx.StaticBoxSizer(wx.VERTICAL, self, "Analysis")
+        parent = box.GetStaticBox()
+        form = wx.FlexGridSizer(cols=2, vgap=8, hgap=10)
+        form.AddGrowableCol(1)
+
+        # IN-2: copper layers
+        self.layers = wx.CheckListBox(parent, choices=self.layer_names,
+                                      size=(-1, min(220, 26 * len(self.layer_names) + 10)))
+        selected = set(self.layer_names if settings.layers is None else settings.layers)
+        for i, name in enumerate(self.layer_names):
+            self.layers.Check(i, name in selected)
+        buttons = wx.BoxSizer(wx.HORIZONTAL)
+        all_button = wx.Button(parent, label="All")
+        none_button = wx.Button(parent, label="None")
+        all_button.Bind(wx.EVT_BUTTON, lambda e: self._check_all(True))
+        none_button.Bind(wx.EVT_BUTTON, lambda e: self._check_all(False))
+        buttons.Add(all_button, 0, wx.RIGHT, 6)
+        buttons.Add(none_button)
+        layer_box = wx.BoxSizer(wx.VERTICAL)
+        layer_box.Add(self.layers, 1, wx.EXPAND)
+        layer_box.Add(buttons, 0, wx.TOP, 4)
+        form.Add(wx.StaticText(parent, label="Copper layers:"), 0, wx.ALIGN_TOP | wx.TOP, 4)
+        form.Add(layer_box, 1, wx.EXPAND)
+
+        # IN-3: grid size
+        self.grid = wx.SpinCtrlDouble(parent, min=GRID_MIN_MM, max=GRID_MAX_MM,
+                                      initial=settings.grid_mm, inc=GRID_STEP_MM)
+        self.grid.SetDigits(2)
+        form.Add(wx.StaticText(parent, label="Grid size:"), 0, wx.ALIGN_CENTER_VERTICAL)
+        form.Add(_with_unit(parent, self.grid, "mm"))
+
+        # IN-7: grid origin
+        self.origin = wx.Choice(parent, choices=[ORIGIN_LABELS[o] for o in ORIGINS])
+        self.origin.SetSelection(ORIGINS.index(settings.origin))
+        form.Add(wx.StaticText(parent, label="Grid origin:"), 0, wx.ALIGN_CENTER_VERTICAL)
+        form.Add(self.origin, 0, wx.EXPAND)
+
+        # IN-6, IN-8
+        self.include_zones = wx.CheckBox(parent, label="Include zone fills (planes)")
+        self.include_zones.SetValue(settings.include_zones)
+        self.hide_partial = wx.CheckBox(parent, label="Hide partial cells")
+        self.hide_partial.SetToolTip("Partial cells have less than 25 % available area: "
+                                     "at the board edge, or mostly obstacles.")
+        self.hide_partial.SetValue(settings.hide_partial)
+        form.Add(wx.StaticText(parent, label=""))
+        form.Add(self.include_zones)
+        form.Add(wx.StaticText(parent, label=""))
+        form.Add(self.hide_partial)
+
+        # IN-9: overlay layer
+        self.overlay = wx.Choice(parent, choices=self.overlay_names)
+        if settings.overlay_layer in self.overlay_names:
+            self.overlay.SetSelection(self.overlay_names.index(settings.overlay_layer))
+        else:
+            self.overlay.SetSelection(0)
+        form.Add(wx.StaticText(parent, label="Overlay layer:"), 0, wx.ALIGN_CENTER_VERTICAL)
+        form.Add(self.overlay, 0, wx.EXPAND)
+
+        box.Add(form, 1, wx.EXPAND | wx.ALL, 8)
+        return box
+
+    def _scale_box(self, settings: Settings) -> wx.Sizer:
+        box = wx.StaticBoxSizer(wx.VERTICAL, self, "Color scale")
+        parent = box.GetStaticBox()
+        form = wx.FlexGridSizer(cols=2, vgap=8, hgap=10)
+        form.AddGrowableCol(1)
+
+        # IN-4: color scale
+        self.scale = wx.Choice(parent, choices=[SCALE_LABELS[s] for s in SCALE_NAMES])
+        self.scale.SetSelection(SCALE_NAMES.index(settings.scale))
+        form.Add(wx.StaticText(parent, label="Colors:"), 0, wx.ALIGN_CENTER_VERTICAL)
+        form.Add(self.scale, 0, wx.EXPAND)
+
+        # IN-5, IN-16, IN-17: scale mode and range (section 7.1)
+        self.mode = wx.RadioBox(parent, label="Scale mode", choices=[MODE_LABELS[m] for m in MODES],
+                                majorDimension=1, style=wx.RA_SPECIFY_COLS)
+        self.mode.SetSelection(MODES.index(settings.mode))
+        self.mode.Bind(wx.EVT_RADIOBOX, lambda e: self._update_mode())
+        form.Add(wx.StaticText(parent, label=""))
+        form.Add(self.mode, 0, wx.EXPAND)
+
+        self.clip = wx.SpinCtrlDouble(parent, min=0.0, max=CLIP_MAX_PCT, initial=settings.clip_pct,
+                                      inc=0.5)
+        self.clip.SetDigits(1)
+        self.clip.SetToolTip("Normalized mode: the scale ignores this percent of the cells at "
+                             "each end. These cells get the color at the end of the scale.")
+        form.Add(wx.StaticText(parent, label="Ignore outliers:"), 0, wx.ALIGN_CENTER_VERTICAL)
+        form.Add(_with_unit(parent, self.clip, "% of cells at each end"))
+
+        self.range_min = wx.SpinCtrlDouble(parent, min=0.0, max=100.0,
+                                           initial=settings.range_min_pct, inc=5.0)
+        self.range_max = wx.SpinCtrlDouble(parent, min=0.0, max=100.0,
+                                           initial=settings.range_max_pct, inc=5.0)
+        for control in (self.range_min, self.range_max):
+            control.SetDigits(1)
+        manual = wx.BoxSizer(wx.HORIZONTAL)
+        manual.Add(self.range_min, 0, wx.ALIGN_CENTER_VERTICAL)
+        manual.Add(wx.StaticText(parent, label="% to"), 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT | wx.RIGHT, 6)
+        manual.Add(_with_unit(parent, self.range_max, "%"), 0, wx.ALIGN_CENTER_VERTICAL)
+        form.Add(wx.StaticText(parent, label="Manual range:"), 0, wx.ALIGN_CENTER_VERTICAL)
+        form.Add(manual)
+
+        box.Add(form, 1, wx.EXPAND | wx.ALL, 8)
+        return box
+
+    def _obstacle_box(self, settings: Settings) -> wx.Sizer:
+        box = wx.StaticBoxSizer(wx.VERTICAL, self, "Obstacles (not routing space)")
+        parent = box.GetStaticBox()
+        form = wx.FlexGridSizer(cols=2, vgap=8, hgap=10)
+        form.AddGrowableCol(1)
+
+        # IN-13, IN-14: obstacle footprints (FIL-2, FIL-3)
+        self.exclude = wx.TextCtrl(parent, value=settings.exclude_refs)
+        self.exclude.SetToolTip("References or patterns, separated by commas. "
+                                "* matches all characters. Example: H*, J5")
+        self.use_selection = wx.Button(parent, label="Use selection")
+        self.use_selection.SetToolTip("Add the footprints that are selected in the PCB Editor.")
+        self.use_selection.Bind(wx.EVT_BUTTON, self._on_use_selection)
+        self.use_selection.Enable(self.get_selection is not None)
+        refs = wx.BoxSizer(wx.HORIZONTAL)
+        refs.Add(self.exclude, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 6)
+        refs.Add(self.use_selection, 0, wx.ALIGN_CENTER_VERTICAL)
+        form.Add(wx.StaticText(parent, label="Footprints:"), 0, wx.ALIGN_CENTER_VERTICAL)
+        form.Add(refs, 1, wx.EXPAND)
+
+        self.not_in_schematic = wx.CheckBox(parent, label="Footprints that are not in the schematic")
+        self.not_in_schematic.SetValue(settings.exclude_not_in_schematic)
+        self.not_in_bom = wx.CheckBox(parent, label="Footprints that are excluded from the BOM")
+        self.not_in_bom.SetValue(settings.exclude_not_in_bom)
+        self.dnp = wx.CheckBox(parent, label="Do-not-populate footprints")
+        self.dnp.SetValue(settings.exclude_dnp)
+        attributes = wx.BoxSizer(wx.VERTICAL)
+        for control in (self.not_in_schematic, self.not_in_bom, self.dnp):
+            attributes.Add(control, 0, wx.BOTTOM, 4)
+        form.Add(wx.StaticText(parent, label="Also:"), 0, wx.ALIGN_TOP | wx.TOP, 2)
+        form.Add(attributes)
+
+        # IN-15: through-hole pads (FIL-5)
+        self.tht = wx.Choice(parent, choices=[THT_LABELS[a] for a in THT_ACTIONS])
+        self.tht.SetSelection(THT_ACTIONS.index(settings.tht_pads))
+        form.Add(wx.StaticText(parent, label="Through-hole pads:"), 0, wx.ALIGN_CENTER_VERTICAL)
+        form.Add(self.tht, 0, wx.EXPAND)
+
+        box.Add(form, 1, wx.EXPAND | wx.ALL, 8)
+        return box
+
+    # Values
     def _check_all(self, value: bool) -> None:
         for i in range(self.layers.GetCount()):
             self.layers.Check(i, value)
+
+    def _update_mode(self) -> None:
+        mode = MODES[self.mode.GetSelection()]
+        self.clip.Enable(mode == "normalized")
+        self.range_min.Enable(mode == "manual")
+        self.range_max.Enable(mode == "manual")
 
     def settings(self) -> Settings:
         checked = [self.layer_names[i] for i in range(self.layers.GetCount()) if self.layers.IsChecked(i)]
@@ -199,7 +304,37 @@ class SettingsDialog(wx.Dialog):
             origin=ORIGINS[self.origin.GetSelection()],
             hide_partial=self.hide_partial.GetValue(),
             overlay_layer=self.overlay_names[self.overlay.GetSelection()],
+            exclude_refs=self.exclude.GetValue().strip(),
+            exclude_not_in_schematic=self.not_in_schematic.GetValue(),
+            exclude_not_in_bom=self.not_in_bom.GetValue(),
+            exclude_dnp=self.dnp.GetValue(),
+            tht_pads=THT_ACTIONS[self.tht.GetSelection()],
+            clip_pct=round(self.clip.GetValue(), 2),
+            range_min_pct=round(self.range_min.GetValue(), 2),
+            range_max_pct=round(self.range_max.GetValue(), 2),
         )
+
+    def _show_problem(self, text: str) -> None:
+        self.problem.SetLabel(text)
+        self.Layout()
+        self.Fit()
+
+    def _on_use_selection(self, event: Optional[wx.CommandEvent]) -> None:
+        """FIL-3: add the references of the selected footprints to the list."""
+        try:
+            references = self.get_selection() if self.get_selection else []
+        except Exception as exc:
+            self._show_problem(f"Cannot read the selection from KiCad: {exc}")
+            return
+        if not references:
+            self._show_problem("Select one or more footprints in the PCB Editor, "
+                               "then click Use selection.")
+            return
+        current = [part.strip() for part in self.exclude.GetValue().split(",") if part.strip()]
+        known = {part.upper() for part in current}
+        added = [ref for ref in references if ref.upper() not in known]
+        self.exclude.SetValue(", ".join(current + added))
+        self._show_problem("")
 
     def _on_analyze(self, event: wx.CommandEvent) -> None:
         settings = self.settings()
@@ -207,11 +342,16 @@ class SettingsDialog(wx.Dialog):
         if settings.layers is not None and not settings.layers:
             problems = problems or ["Select one or more copper layers."]
         if problems:
-            self.problem.SetLabel("\n".join(problems))
-            self.Layout()
-            self.Fit()
+            self._show_problem("\n".join(problems))
             return
         self.EndModal(wx.ID_OK)
+
+
+def _with_unit(parent: wx.Window, control: wx.Window, unit: str) -> wx.Sizer:
+    row = wx.BoxSizer(wx.HORIZONTAL)
+    row.Add(control, 0, wx.ALIGN_CENTER_VERTICAL)
+    row.Add(wx.StaticText(parent, label=unit), 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT, 6)
+    return row
 
 
 # ---------------------------------------------------------------------------
@@ -282,13 +422,17 @@ class HeatmapPanel(wx.Panel):
 
         import shapely  # Only for the outline rings
 
-        dc.SetPen(wx.Pen(wx.Colour(40, 40, 40), 2))
-        for part in shapely.get_parts(self.result.region):
-            if part.geom_type != "Polygon":
-                continue
-            for ring in [part.exterior] + list(part.interiors):
-                points = [wx.Point(*map(int, self._to_px(x, y))) for x, y in ring.coords]
-                dc.DrawLines(points)
+        outlines = [(self.result.region, wx.Pen(wx.Colour(40, 40, 40), 2))]
+        if self.result.obstacles is not None:  # FIL-4
+            outlines.append((self.result.obstacles, wx.Pen(wx.Colour(120, 120, 120), 1)))
+        for geometry, pen in outlines:
+            dc.SetPen(pen)
+            for part in shapely.get_parts(geometry):
+                if part.geom_type != "Polygon":
+                    continue
+                for ring in [part.exterior] + list(part.interiors):
+                    points = [wx.Point(*map(int, self._to_px(x, y))) for x, y in ring.coords]
+                    dc.DrawLines(points)
 
         if self.hover is not None:
             x0, y0, x1, y1 = self.result.grid.cell_bounds(*self.hover)
@@ -416,8 +560,8 @@ class ResultFrame(wx.Frame):
         s = result.settings
         self.summary.SetLabel(
             f"Grid {s.grid_mm:g} mm, {result.grid.cols} x {result.grid.rows} cells  |  "
-            f"{s.mode.capitalize()} scale  |  zones {'included' if s.include_zones else 'excluded'}  |  "
-            f"{result.seconds:.1f} s")
+            f"{scale_text(s)}  |  zones {'included' if s.include_zones else 'excluded'}  |  "
+            f"{result.seconds:.1f} s\n{filters_text(result)}")
         self.warnings.SetLabel("\n".join(result.warnings))
         self._refresh_view()
 

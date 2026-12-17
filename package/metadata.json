@@ -2,7 +2,7 @@
     "$schema": "https://go.kicad.org/pcm/schemas/v1",
     "name": "boardsurvey",
     "description": "Copper utilization heatmap to assess and plan HDI layouts.",
-    "description_full": "boardsurvey divides the board into a grid of square cells. For each cell, it calculates the percentage of the available area that has copper, across the copper layers that you select. It shows the result as a heatmap, so that you can find areas of high routing density and move signals to other layers.\n\nThis plugin uses the KiCad IPC API. Turn on the API server in Preferences > Plugins.\n\nOutputs: a heatmap window with statistics, a PNG report, a CSV file with the value of each cell, and an optional overlay image on a user layer of the board.",
+    "description_full": "boardsurvey divides the board into a grid of square cells. For each cell, it calculates the percentage of the available area that has copper, across the copper layers that you select. It shows the result as a heatmap, so that you can find areas of high routing density and move signals to other layers.\n\nThis plugin uses the KiCad IPC API. Turn on the API server in Preferences > Plugins.\n\nFilters make mounting holes and other footprints obstacles, so that they do not control the color scale. The color scale can be absolute, normalized, or a manual range.\n\nOutputs: a heatmap window with statistics, a PNG report, a CSV file with the value of each cell, and an optional overlay image on a user layer of the board.",
     "identifier": "com.github.loganrf.boardsurvey",
     "type": "plugin",
     "author": {
@@ -25,7 +25,7 @@
     ],
     "versions": [
         {
-            "version": "0.2.0",
+            "version": "0.3.0",
             "status": "testing",
             "kicad_version": "10.0",
             "runtime": "ipc"
