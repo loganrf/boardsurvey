@@ -124,13 +124,14 @@ def test_repository_keeps_old_versions(package_dir, tmp_path):
     build_pcm.build_repository(site, first, f"{BASE_URL}/{first.name}", BASE_URL, now=1_800_000_000)
     first_repository = json.loads((site / "repository.json").read_text())
 
-    set_version(package_dir, "0.2.0")
+    old_version = json.loads((package_dir / "metadata.json").read_text())["versions"][0]["version"]
+    set_version(package_dir, "99.0.0")
     second = build_pcm.build_package(package_dir, tmp_path / "dist")
     build_pcm.build_repository(site, second, f"{BASE_URL}/{second.name}", BASE_URL, now=1_800_000_100)
 
     repository = json.loads((site / "repository.json").read_text())
     (package,) = json.loads((site / "packages.json").read_text())["packages"]
-    assert [v["version"] for v in package["versions"]] == ["0.2.0", "0.1.0"]
+    assert [v["version"] for v in package["versions"]] == ["99.0.0", old_version]
     # KiCad downloads packages.json again only when its timestamp changes.
     assert repository["packages"]["update_timestamp"] == 1_800_000_100
     # The icon did not change, so the resources timestamp stays the same.

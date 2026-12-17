@@ -1,5 +1,10 @@
 # KiCad installs these into the plugin environment with
 # "pip install --only-binary :all:", so every entry must ship binary wheels.
+# pip selects the newest version that supports the Python of KiCad
+# (for Python 3.9: shapely 2.0, numpy 2.0, Pillow 11).
 # Do not add wxPython: it comes from the KiCad Python interpreter
 # (the environment uses --system-site-packages). See docs/SPEC.md, section 4.
 kicad-python>=0.7.0,<1.0
+shapely>=2.0,<3
+numpy>=1.21
+Pillow>=9.2

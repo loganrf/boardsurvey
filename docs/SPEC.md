@@ -3,8 +3,8 @@
 | Item | Value |
 | --- | --- |
 | Document status | Draft |
-| Document version | 0.2 |
-| Date | 2026-12-16 |
+| Document version | 0.3 |
+| Date | 2026-12-17 |
 | Source | `README.md` (commit `2146888`) |
 | Writing standard | ASD-STE100 (Simplified Technical English) |
 
@@ -131,7 +131,7 @@ On Linux, KiCad uses the system Python interpreter. The user must install the wx
 | --- | --- | --- |
 | CAL-5 | Must | The grid must start at the grid origin (IN-7). The grid must cover the full bounding box of the board region. |
 | CAL-6 | Must | A cell is part of the result only if its available area is more than zero. |
-| CAL-7 | Must | The plugin must use KiCad internal units (nanometers) for all geometry. It must show and write areas in mm² and lengths in mm. |
+| CAL-7 | Must | The plugin must read the geometry in KiCad internal units (nanometers). It must convert the coordinates to millimeters (64-bit floating point) for the calculation. It must show and write areas in mm² and lengths in mm. |
 
 ### 6.3 Copper area
 
@@ -295,8 +295,6 @@ The log file is `boardsurvey.log` in the boardsurvey folder of the user configur
 
 ## 12. Software architecture
 
-This is the target structure. Version 0.1.0 has only `plugin.json`, `requirements.txt`, `main.py`, the icons, `__init__.py`, and `app.py`.
-
 ```
 package/plugins/
 ├── plugin.json          KiCad IPC plugin manifest
@@ -305,11 +303,13 @@ package/plugins/
 ├── icons/               Toolbar icons (light and dark, 24 px and 48 px)
 └── boardsurvey/
     ├── __init__.py      Version
-    ├── app.py           Start-up, connection, and error handling
+    ├── app.py           Start-up, connection, error handling, and the main flow
     ├── kicad_io.py      Reads the board through kipy. Makes plain geometry objects.
+    ├── model.py         Board data and settings (data classes)
+    ├── geometry.py      Strokes, arcs, circles, and polygon repair
     ├── outline.py       Makes the board region from Edge.Cuts shapes
-    ├── copper.py        Makes the copper set for each layer
     ├── grid.py          Makes the grid. Calculates the cell areas.
+    ├── analysis.py      Makes the copper set for each layer. Calculates the utilization and the statistics.
     ├── colormap.py      Scales and scale modes
     ├── render.py        PNG images and overlay images
     ├── export.py        CSV and JSON files
@@ -323,6 +323,29 @@ Rules:
 - Only `app.py`, `kicad_io.py`, and `overlay.py` can import `kipy`.
 - Only `app.py` and `ui.py` can import `wx`.
 - The other modules must operate without KiCad and without wxPython. Unit tests use them directly.
+
+### 12.1 Implementation notes
+
+| Topic | Implementation |
+| --- | --- |
+| Geometry | The plugin uses shapely 2 (GEOS). `kicad_io.py` reads the board and converts the coordinates to mm (CAL-7). |
+| Arcs | An arc becomes a line with points. The maximum distance between the line and the arc is 0.001 mm. |
+| Circles | A circle (round track end, via pad, circle shape) becomes a polygon with 64 sides. Its area is 0.16 % less than the area of the circle. The effect on a cell is much less than the CAL-14 limit. |
+| Cell areas | Exact polygon intersection, not a raster method (CAL-14). The plugin divides the grid into two blocks again and again, and cuts the geometry at each step. A block that is fully copper (or fully board) gets full cells without more steps. |
+| Zone fills | KiCad gives the zone fills as "fractured" polygons. The plugin repairs them before the union. |
+| Threads | The plugin calculates the layers in parallel threads. GEOS lets threads operate at the same time. |
+| Statistics | "Mean of cells" is the mean of the cell values. "Overall" is the total copper area divided by *N* × the total available area. |
+| Overlay | The PNG file has 300 pixels per inch. KiCad uses this value for the natural size of the image. The plugin sets the image scale so that the image width is the grid width. The image position is the center of the grid. |
+| Time | Synthetic PRF-1 board, test computer with 4 processor cores: 2.6 s with a 1.5 mm grid, 9 s with 0.5 mm, 27 s with 0.2 mm. The progress window has a **Cancel** button. |
+
+### 12.2 Known limits
+
+- Text on copper layers is not part of the copper set (Section 6.3). The result window shows a warning with the number of text items.
+- A rectangle with round corners is calculated with sharp corners.
+- Teardrops are routing copper, not zones. When **Include zone fills** is off, the teardrops stay in the result.
+- A via pad is a circle with the diameter that the padstack gives for the layer.
+- Copper zones in footprints are not tested.
+- The tests use the real `kipy` data classes and a fake board. The tests in a real KiCad (AT-8 to AT-12, OVL-1) are not done yet.
 
 ## 13. Packaging and distribution
 
