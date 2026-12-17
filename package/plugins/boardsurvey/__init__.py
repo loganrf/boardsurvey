@@ -4,4 +4,4 @@ The version must be the same as the version in ``package/metadata.json``.
 ``tools/build_pcm.py validate`` examines this.
 """
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"

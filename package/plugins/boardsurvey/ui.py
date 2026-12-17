@@ -559,6 +559,7 @@ class ResultFrame(wx.Frame):
         self.SetTitle(f"{TITLE}: {result.snapshot_name}")
         s = result.settings
         self.summary.SetLabel(
+            f"Layers: {', '.join(layer.name for layer in result.layers)}  |  "
             f"Grid {s.grid_mm:g} mm, {result.grid.cols} x {result.grid.rows} cells  |  "
             f"{scale_text(s)}  |  zones {'included' if s.include_zones else 'excluded'}  |  "
             f"{result.seconds:.1f} s\n{filters_text(result)}")

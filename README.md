@@ -3,7 +3,7 @@ A KiCad plugin to help assess and plan HDI layouts.
 
 boardsurvey generates a heatmap of signal density/copper utilization across the PCB to indicate high traffic zones and help with splitting signals across multi-layer designs.
 
-> **Status:** testing. Version 0.3.0 has the full analysis, obstacle filters, and a manual scale range. The automatic tests use a simulated KiCad board. The tests in a real KiCad are not complete yet. The full specification is in [docs/SPEC.md](docs/SPEC.md).
+> **Status:** testing. Version 0.3.1 has the full analysis, obstacle filters, and a manual scale range. The automatic tests use a simulated KiCad board. The tests in a real KiCad are not complete yet. The full specification is in [docs/SPEC.md](docs/SPEC.md).
 
 ## Inputs
 - PCB (inferred from open files)
@@ -148,11 +148,11 @@ Each CI run also attaches the package archive as the `boardsurvey-pcm-package` a
 4. Push a tag with the same version:
 
    ```bash
-   git tag v0.3.0
+   git tag v0.3.1
    ```
 
    ```bash
-   git push origin v0.3.0
+   git push origin v0.3.1
    ```
 
 The release workflow then does these steps:
