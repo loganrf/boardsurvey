@@ -9,9 +9,9 @@
     },
     "packages": {
         "url": "https://raw.githubusercontent.com/loganrf/boardsurvey/pcm/packages.json",
-        "sha256": "4f0b85015b2216f8b91787dbb30776bea2cf66bc3b23f698e89fd018db0ce35f",
-        "update_timestamp": 1797468534,
-        "update_time_utc": "2026-12-17 00:48:54"
+        "sha256": "b13b071cb4d24cd502c38155311b99373bf13347af664dd24ff7530e05a28279",
+        "update_timestamp": 1797471450,
+        "update_time_utc": "2026-12-17 01:37:30"
     },
     "resources": {
         "url": "https://raw.githubusercontent.com/loganrf/boardsurvey/pcm/resources.zip",
