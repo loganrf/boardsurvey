@@ -231,7 +231,8 @@ def test_read_obstacle_footprints():
     segment_area = 5 * 0.5 + math.pi * 0.0625
     assert area(snapshot.routing, F) == pytest.approx(2.0 + segment_area, rel=2e-3)  # U1
     pad_calls = [c for c in board.calls if isinstance(c, tuple)]
-    assert len(pad_calls) == 3 * 2  # Three groups of pads, two layers
+    # F.Cu: obstacle, through-hole, and other pads. B.Cu: no other (SMD) pads.
+    assert len(pad_calls) == 3 + 2
 
     everything = kicad_io.read_board(filter_board(), settings=Settings(
         exclude_refs="", exclude_not_in_schematic=False))

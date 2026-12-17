@@ -251,22 +251,30 @@ class FakeBoard:
         return list(self.selection)
 
     def check_padstack_presence_on_layers(self, items, layers):
+        """As KiCad 10 (PAD::FlashLayer, PCB_VIA::FlashLayer): copper on the layer or not."""
         self.calls.append("check_padstack_presence_on_layers")
         order = {layer: i for i, layer in enumerate(COPPER_LAYERS)}
         result = {}
         for item in items:
+            if isinstance(item, Pad):
+                copper = item.pad_type != bt.PadType.PT_NPTH
+                result[item] = {layer: copper and layer in item.padstack.layers for layer in layers}
+                continue
             drill = item.padstack.drill
             low, high = sorted((order[drill.start_layer], order[drill.end_layer]))
             result[item] = {layer: low <= order[layer] <= high for layer in layers}
         return result
 
     def get_pad_shapes_as_polygons(self, pads, layer):
-        """As kipy: no entry for a pad that has no shape on the layer."""
+        """As KiCad 10: a shape for each pad, also on a layer where the pad has no copper.
+
+        The kipy documentation says that a pad without a shape on the layer
+        gets no entry. KiCad 10 does not check the layer
+        (API_HANDLER_PCB::handleGetPadShapeAsPolygon).
+        """
         self.calls.append(("get_pad_shapes_as_polygons", layer))
         polygons = []
         for p in pads:
-            if layer not in p.padstack.layers:
-                continue
             size = p.padstack.copper_layers[0].size
             cx, cy = p.position.x, p.position.y
             hx, hy = size.x // 2, size.y // 2

@@ -3,7 +3,7 @@
 | Item | Value |
 | --- | --- |
 | Document status | Draft |
-| Document version | 0.4 |
+| Document version | 0.4.1 |
 | Date | 2026-12-17 |
 | Source | `README.md` (commit `2146888`) |
 | Writing standard | ASD-STE100 (Simplified Technical English) |
@@ -364,7 +364,8 @@ Rules:
 | Circles | A circle (round track end, via pad, circle shape) becomes a polygon with 64 sides. Its area is 0.16 % less than the area of the circle. The effect on a cell is much less than the CAL-14 limit. |
 | Cell areas | Exact polygon intersection, not a raster method (CAL-14). The plugin divides the grid into two blocks again and again, and cuts the geometry at each step. A block that is fully copper (or fully board) gets full cells without more steps. |
 | Zone fills | KiCad gives the zone fills as "fractured" polygons. The plugin repairs them before the union. |
-| Pad groups | `Board.get_pad_shapes_as_polygons` does not tell which pad a polygon is for, and it gives no entry for a pad without a shape on the layer. Thus, the plugin sends the pads of obstacle footprints, the through-hole pads, and the other pads in separate calls: a maximum of three calls for each layer (PRF-2). |
+| Pad layers | KiCad 10 gives a pad shape for each layer that the plugin asks for, also for a layer where the pad has no copper (`API_HANDLER_PCB::handleGetPadShapeAsPolygon` does not check the layer). The kicad-python documentation says that such a pad gets no shape. Thus, the plugin first asks KiCad on which layers each pad has copper (`Board.check_padstack_presence_on_layers`, which uses `PAD::FlashLayer`), in one call. Then it asks for the shapes of only those pads on each layer. If the presence call fails, the plugin uses the layer set of each pad. Version 0.3.0 did not do this, and the pads of all layers were copper on each layer. |
+| Pad groups | `Board.get_pad_shapes_as_polygons` does not tell which pad a polygon is for. Thus, the plugin sends the pads of obstacle footprints, the through-hole pads, and the other pads in separate calls: a maximum of three calls for each layer, plus one presence call (PRF-2). |
 | Footprint of a pad | The plugin uses the pad list of each footprint (`FootprintInstance.definition.pads`). `Pad.parent` needs KiCad 10.0.6. |
 | Threads | The plugin calculates the layers in parallel threads. GEOS lets threads operate at the same time. |
 | Statistics | "Mean of cells" is the mean of the cell values. "Overall" is the total copper area divided by *N* × the total available area. |

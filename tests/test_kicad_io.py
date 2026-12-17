@@ -91,9 +91,11 @@ def test_pads_and_npth_holes():
     assert B not in snapshot.routing
     assert area(snapshot, F, "tht_pads") == pytest.approx(1.0)  # Through-hole pad (FIL-5)
     assert area(snapshot, B, "tht_pads") == pytest.approx(1.0)
-    # One call for each group of pads (through-hole, other) on each layer
+    # One presence call for all pads. Then one call for each group of pads
+    # (through-hole, other) that has copper on the layer: B.Cu has no SMD pad.
+    assert board.calls.count("check_padstack_presence_on_layers") == 1
     assert [c for c in board.calls if isinstance(c, tuple)] == \
-        [("get_pad_shapes_as_polygons", F)] * 2 + [("get_pad_shapes_as_polygons", B)] * 2
+        [("get_pad_shapes_as_polygons", F)] * 2 + [("get_pad_shapes_as_polygons", B)]
     round_hole, slot = snapshot.npth_holes
     assert round_hole.area == pytest.approx(math.pi * 2.25, rel=CIRCLE_TOLERANCE)
     assert slot.bounds == pytest.approx((29.5, 18.5, 30.5, 21.5), abs=1e-6)
@@ -161,3 +163,34 @@ def test_read_and_analyze():
     result = analyze(kicad_io.read_board(board), Settings())
     assert result.utilization.ravel().tolist() == pytest.approx([0.5] * 4)
     assert BL.BL_Eco2_User in board.get_enabled_layers()
+
+
+def test_pads_only_on_their_layers():
+    """Regression (0.3.0): KiCad 10 gives a pad shape for each layer that it is asked for.
+
+    The SMD pads of a footprint on the back must not be copper on F.Cu.
+    """
+    front = pad((5, 5), (2, 2), layers=(F,))
+    back = pad((15, 5), (2, 2), layers=(B,))
+    inner = pad((25, 5), (2, 2), layers=(F, B), pad_type=bt.PadType.PT_PTH, drill=(1.0, 1.0))
+    hole = pad((35, 5), (3, 3), layers=(F, B), pad_type=bt.PadType.PT_NPTH, drill=(3.0, 3.0))
+    board = FakeBoard(layers=FOUR, pads=[front, back, inner, hole])
+    snapshot = kicad_io.read_board(board)
+    assert area(snapshot, F) == pytest.approx(4.0)
+    assert area(snapshot, B) == pytest.approx(4.0)
+    assert IN1 not in snapshot.routing and IN2 not in snapshot.routing
+    assert area(snapshot, F, "tht_pads") == area(snapshot, B, "tht_pads") == pytest.approx(4.0)
+    assert IN1 not in snapshot.tht_pads  # Unconnected inner layers: no copper (FlashLayer)
+    assert len(snapshot.npth_holes) == 1
+
+
+def test_pad_layers_without_presence_call():
+    class OldBoard(FakeBoard):
+        def check_padstack_presence_on_layers(self, items, layers):
+            raise RuntimeError("not supported")
+
+    back = pad((15, 5), (2, 2), layers=(B,))
+    hole = pad((35, 5), (3, 3), layers=(F, B), pad_type=bt.PadType.PT_NPTH, drill=(3.0, 3.0))
+    snapshot = kicad_io.read_board(OldBoard(pads=[back, hole]))
+    assert F not in snapshot.routing
+    assert area(snapshot, B) == pytest.approx(4.0)

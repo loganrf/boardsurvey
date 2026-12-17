@@ -226,6 +226,27 @@ def natural_key(text: str):
     return [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", text)]
 
 
+def pad_layers(board, pads: Sequence, layers: Sequence[int]) -> Dict[str, set]:
+    """Return {pad ID: the layers where the pad has copper}.
+
+    KiCad answers with PAD::FlashLayer: the pad layer set, the removal of
+    unconnected inner layers, and NPTH pads without copper. If the call
+    fails, the plugin uses the layer set of the pad (no copper for NPTH pads).
+    """
+    if not pads or not layers:
+        return {}
+    try:
+        presence = board.check_padstack_presence_on_layers(pads, layers)
+        return {pad.id.value: {layer for layer, present in presence.get(pad, {}).items() if present}
+                for pad in pads}
+    except Exception:
+        log.exception("check_padstack_presence_on_layers failed for pads; using the pad layer sets")
+    wanted = set(layers)
+    return {pad.id.value: (set() if pad.pad_type == board_types_pb2.PadType.PT_NPTH
+                           else wanted.intersection(pad.padstack.layers))
+            for pad in pads}
+
+
 def _zone_label(zone, names: Dict[int, str]) -> str:
     if zone.name:
         return zone.name
@@ -341,10 +362,14 @@ def read_board(board, progress: Optional[Progress] = None,
     obstacles: Dict[int, List[BaseGeometry]] = defaultdict(list)
     tht_pads: Dict[int, List[BaseGeometry]] = defaultdict(list)
     targets = {"excluded": obstacles, "tht": tht_pads, "other": routing}
+    on_layer = pad_layers(board, pads, ids)
     if pads:
         for i, layer in enumerate(ids):
             step(0.4 + 0.2 * i / len(ids), f"Reading the pads on {names[layer]}")
             for group, members in groups.items():
+                # KiCad gives a pad shape for each layer that it is asked for,
+                # also where the pad has no copper. Send only the pads on this layer.
+                members = [pad for pad in members if layer in on_layer.get(pad.id.value, ())]
                 if not members:
                     continue
                 for polygon in board.get_pad_shapes_as_polygons(members, layer):
