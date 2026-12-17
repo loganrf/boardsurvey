@@ -1,0 +1,22 @@
+{
+    "$schema": "https://go.kicad.org/pcm/schemas/v1#/definitions/Repository",
+    "name": "boardsurvey",
+    "maintainer": {
+        "name": "Logan",
+        "contact": {
+            "web": "https://github.com/loganrf"
+        }
+    },
+    "packages": {
+        "url": "https://raw.githubusercontent.com/loganrf/boardsurvey/pcm/packages.json",
+        "sha256": "58660fa1a45997417df567fdaf989a72868b25bfa241168f29a4c02ca1aee0e3",
+        "update_timestamp": 1797466275,
+        "update_time_utc": "2026-12-17 00:11:15"
+    },
+    "resources": {
+        "url": "https://raw.githubusercontent.com/loganrf/boardsurvey/pcm/resources.zip",
+        "sha256": "b3c0aa9aa86e8c8270888b4e9ef9f720f6889864664e3a4668ac7bc3dba6ecfc",
+        "update_timestamp": 1797466275,
+        "update_time_utc": "2026-12-17 00:11:15"
+    }
+}
